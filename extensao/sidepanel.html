@@ -57,6 +57,7 @@
                 <span class="voice-text-col">
                   <span class="light-name">1º Tenor</span>
                   <span class="light-state">Livre</span>
+                  <span class="voice-ready-badge" hidden></span>
                 </span>
                 <span class="voice-mute-icon" aria-hidden="true">🔊</span>
               </button>
@@ -68,6 +69,7 @@
                 <span class="voice-text-col">
                   <span class="light-name">2º Tenor</span>
                   <span class="light-state">Livre</span>
+                  <span class="voice-ready-badge" hidden></span>
                 </span>
                 <span class="voice-mute-icon" aria-hidden="true">🔊</span>
               </button>
@@ -79,6 +81,7 @@
                 <span class="voice-text-col">
                   <span class="light-name">Barítono</span>
                   <span class="light-state">Livre</span>
+                  <span class="voice-ready-badge" hidden></span>
                 </span>
                 <span class="voice-mute-icon" aria-hidden="true">🔊</span>
               </button>
@@ -90,6 +93,7 @@
                 <span class="voice-text-col">
                   <span class="light-name">Baixo</span>
                   <span class="light-state">Livre</span>
+                  <span class="voice-ready-badge" hidden></span>
                 </span>
                 <span class="voice-mute-icon" aria-hidden="true">🔊</span>
               </button>
@@ -128,6 +132,8 @@
           </div>
 
           <p id="playback-status" class="playback-status">Selecione uma música no repertório abaixo.</p>
+
+          <div id="sync-validation-bar" class="sync-validation-bar" hidden role="status" aria-live="polite"></div>
 
           <div class="transport-actions">
             <button type="button" id="btn-play" class="btn-play" disabled>

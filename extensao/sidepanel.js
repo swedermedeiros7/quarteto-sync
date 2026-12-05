@@ -9,6 +9,12 @@
   const VOICE_STALE_TIMEOUT_MS = 7000;
   const WORKFLOW_POLL_MS = 5000;
   const VOICES = ['tenor1', 'tenor2', 'baritono', 'baixo'];
+  const VOICE_LABELS = {
+    tenor1: '1º Tenor',
+    tenor2: '2º Tenor',
+    baritono: 'Barítono',
+    baixo: 'Baixo',
+  };
 
   // DOM Elements
   const hostStatusEl = document.getElementById('host-status');
@@ -30,6 +36,7 @@
   const playbackCurrentTimeEl = document.getElementById('playback-current-time');
   const playbackDurationEl = document.getElementById('playback-duration');
   const playbackStatusEl = document.getElementById('playback-status');
+  const syncValidationBarEl = document.getElementById('sync-validation-bar');
   const btnPlay = document.getElementById('btn-play');
   const btnPause = document.getElementById('btn-pause');
   const btnReset = document.getElementById('btn-reset');
@@ -87,6 +94,7 @@
   const peerClockMeta = new Map();
   let commandSeq = 0;
   let redundantCommandTimer = null;
+  let redundantSongTimer = null;
   const vozesConectadas = {
     tenor1: null,
     tenor2: null,
@@ -377,6 +385,42 @@
     );
   }
 
+  function getPendingVoicesForCurrentSong() {
+    if (!selectedSong) return [];
+    const pending = [];
+    for (const voz of VOICES) {
+      const entry = vozesConectadas[voz];
+      if (entry && entry.loadedMusicaId !== selectedSong.id) {
+        pending.push(VOICE_LABELS[voz] || voz);
+      }
+    }
+    return pending;
+  }
+
+  function renderSyncValidationBar() {
+    if (!syncValidationBarEl) return;
+
+    const hasOccupied = VOICES.some((voz) => Boolean(vozesConectadas[voz]));
+    if (!selectedSong || !hasOccupied) {
+      syncValidationBarEl.hidden = true;
+      syncValidationBarEl.textContent = '';
+      syncValidationBarEl.className = 'sync-validation-bar';
+      return;
+    }
+
+    const pendingVoices = getPendingVoicesForCurrentSong();
+    syncValidationBarEl.hidden = false;
+    syncValidationBarEl.className = 'sync-validation-bar';
+
+    if (pendingVoices.length > 0) {
+      syncValidationBarEl.classList.add('is-warning');
+      syncValidationBarEl.textContent = `⚠️ Aguardando ${pendingVoices.join(', ')} carregar a música atual...`;
+    } else {
+      syncValidationBarEl.classList.add('is-ready');
+      syncValidationBarEl.textContent = '✅ Todos os celulares prontos na música atual!';
+    }
+  }
+
   function renderSemaphore() {
     for (const light of voiceLights) {
       const voz = light.dataset.voz;
@@ -388,6 +432,7 @@
       light.classList.toggle('muted', muted);
 
       const stateEl = light.querySelector('.light-state');
+      const readyEl = light.querySelector('.voice-ready-badge');
       const iconEl = light.querySelector('.voice-mute-icon');
       const releaseBtn = light.querySelector('.voice-release-btn');
 
@@ -396,6 +441,18 @@
           stateEl.textContent = occupied ? 'Silenciada' : 'Livre (Mudo)';
         } else {
           stateEl.textContent = occupied ? 'Ativa' : 'Livre';
+        }
+      }
+      if (readyEl) {
+        if (occupied && selectedSong) {
+          const isReady = entry.loadedMusicaId === selectedSong.id;
+          readyEl.hidden = false;
+          readyEl.className = `voice-ready-badge ${isReady ? 'is-ready' : 'is-loading'}`;
+          readyEl.textContent = isReady ? '✅ Pronta' : '⏳ Baixando...';
+        } else {
+          readyEl.hidden = true;
+          readyEl.className = 'voice-ready-badge';
+          readyEl.textContent = '';
         }
       }
       if (iconEl) {
@@ -407,6 +464,7 @@
     }
     const total = connections.size;
     connectedCountEl.textContent = `${total} ${total === 1 ? 'conectado' : 'conectados'}`;
+    renderSyncValidationBar();
   }
 
   function toggleVoiceMute(voz) {
@@ -453,20 +511,52 @@
     broadcast(buildVoiceStatePayload());
   }
 
-  function sendSongToPeer(conn, voz, musica) {
-    if (!conn || !conn.open || !musica || !musica.audios || !musica.audios[voz]) return;
-    const activelyPlaying = isActivelyPlaying();
-    conn.send({
+  function buildCurrentSongData() {
+    if (!selectedSong) return null;
+    const audios = selectedSong.audios || {};
+    return {
+      id: selectedSong.id,
+      titulo: selectedSong.titulo || '',
+      letra: selectedSong.letra || '',
+      audios: {
+        playback: audios.playback ? buildAudioUrl(audios.playback) : '',
+        tenor1: audios.tenor1 ? buildAudioUrl(audios.tenor1) : '',
+        tenor2: audios.tenor2 ? buildAudioUrl(audios.tenor2) : '',
+        baritono: audios.baritono ? buildAudioUrl(audios.baritono) : '',
+        baixo: audios.baixo ? buildAudioUrl(audios.baixo) : '',
+      },
+    };
+  }
+
+  function buildSongPayloadForVoice(voz, musica, seqNum = null) {
+    const audios = musica.audios || {};
+    const payload = {
       acao: 'CARREGAR_MUSICA',
       musicaId: musica.id,
       titulo: musica.titulo,
       letra: musica.letra || '',
-      audioUrl: buildAudioUrl(musica.audios[voz]),
-      isPlaying: activelyPlaying,
+      audioUrl: buildAudioUrl(audios[voz]),
+      audios: {
+        playback: audios.playback ? buildAudioUrl(audios.playback) : '',
+        tenor1: audios.tenor1 ? buildAudioUrl(audios.tenor1) : '',
+        tenor2: audios.tenor2 ? buildAudioUrl(audios.tenor2) : '',
+        baritono: audios.baritono ? buildAudioUrl(audios.baritono) : '',
+        baixo: audios.baixo ? buildAudioUrl(audios.baixo) : '',
+      },
+      isPlaying: isActivelyPlaying(),
       currentOffset: getCurrentPlaybackPosition(),
       serverTimestamp: Date.now(),
       muted: Boolean(vozesSilenciadas[voz]),
-    });
+    };
+    if (typeof seqNum === 'number') {
+      payload.commandSeq = seqNum;
+    }
+    return payload;
+  }
+
+  function sendSongToPeer(conn, voz, musica, seqNum = null) {
+    if (!conn || !conn.open || !musica || !musica.audios || !musica.audios[voz]) return;
+    conn.send(buildSongPayloadForVoice(voz, musica, seqNum));
   }
 
   function buildVoiceStatePayload() {
@@ -478,16 +568,39 @@
       isPlaying: isActivelyPlaying(),
       musicaAtualId: selectedSong ? selectedSong.id : null,
       musicaAtualTitulo: selectedSong ? selectedSong.titulo : null,
+      musicaAtualDados: buildCurrentSongData(),
     };
   }
 
   function broadcastCurrentSongToSingers() {
+    if (redundantSongTimer !== null) {
+      clearTimeout(redundantSongTimer);
+      redundantSongTimer = null;
+    }
     if (!selectedSong) return;
+
+    commandSeq += 1;
+    const seq = commandSeq;
+    const packetsToResend = [];
+
     for (const [peerId, conn] of connections.entries()) {
       const voz = getVoiceOfPeer(peerId);
-      if (voz) {
-        sendSongToPeer(conn, voz, selectedSong);
+      if (voz && conn && conn.open && selectedSong.audios && selectedSong.audios[voz]) {
+        const packet = buildSongPayloadForVoice(voz, selectedSong, seq);
+        conn.send(packet);
+        packetsToResend.push({ conn, packet });
       }
+    }
+
+    if (packetsToResend.length > 0) {
+      redundantSongTimer = setTimeout(() => {
+        redundantSongTimer = null;
+        for (const item of packetsToResend) {
+          if (item.conn && item.conn.open) {
+            item.conn.send(item.packet);
+          }
+        }
+      }, 80);
     }
   }
 
@@ -539,6 +652,7 @@
           deviceId: msgDeviceId,
           lastSeen: Date.now(),
           muted: Boolean(vozesSilenciadas[voz]),
+          loadedMusicaId: null,
         };
 
         sanitizeVoiceRegistry();
@@ -570,6 +684,22 @@
         break;
       }
 
+      case 'SONG_READY_ACK': {
+        const targetVoz = msg.voz && VOICES.includes(msg.voz) ? msg.voz : getVoiceOfPeer(conn.peer);
+        const entry = targetVoz ? vozesConectadas[targetVoz] : null;
+        if (
+          entry &&
+          (entry.peerId === conn.peer || (msgDeviceId && entry.deviceId === msgDeviceId))
+        ) {
+          entry.peerId = conn.peer;
+          if (msgDeviceId) entry.deviceId = msgDeviceId;
+          entry.lastSeen = Date.now();
+          entry.loadedMusicaId = msg.musicaId || null;
+          renderSemaphore();
+        }
+        break;
+      }
+
       case 'HEARTBEAT_ACK': {
         if (typeof msg.clientSentAt === 'number') {
           peerClockMeta.set(conn.peer, {
@@ -579,7 +709,9 @@
         }
 
         const ackVoz = msg.voz;
+        const ackLoadedId = 'loadedMusicaId' in msg ? (msg.loadedMusicaId || null) : undefined;
         let stateChanged = false;
+        let readinessChanged = false;
 
         if (!ackVoz || !VOICES.includes(ackVoz)) {
           // Celular está na Tela 1 (Lobby): remove de qualquer voz fantasma
@@ -596,6 +728,10 @@
             if (msgDeviceId) currentEntry.deviceId = msgDeviceId;
             currentEntry.lastSeen = Date.now();
             currentEntry.muted = Boolean(vozesSilenciadas[ackVoz]);
+            if (ackLoadedId !== undefined && currentEntry.loadedMusicaId !== ackLoadedId) {
+              currentEntry.loadedMusicaId = ackLoadedId;
+              readinessChanged = true;
+            }
           } else if (!currentEntry) {
             releaseVoicesByIdentity({ peerId: conn.peer, deviceId: msgDeviceId });
             vozesConectadas[ackVoz] = {
@@ -603,6 +739,7 @@
               deviceId: msgDeviceId,
               lastSeen: Date.now(),
               muted: Boolean(vozesSilenciadas[ackVoz]),
+              loadedMusicaId: ackLoadedId || null,
             };
             stateChanged = true;
           }
@@ -614,6 +751,8 @@
         if (stateChanged) {
           renderSemaphore();
           broadcast(buildVoiceStatePayload());
+        } else if (readinessChanged) {
+          renderSemaphore();
         }
         break;
       }
@@ -768,6 +907,7 @@
         serverTimestamp: now,
         musicaAtualId: selectedSong ? selectedSong.id : null,
         musicaAtualTitulo: selectedSong ? selectedSong.titulo : null,
+        musicaAtualDados: buildCurrentSongData(),
         commandSeq,
       };
 
@@ -917,6 +1057,15 @@
 
   function startSyncedPlayback(customOffset = null) {
     if (!playbackBuffer) return;
+
+    const pendingVoices = getPendingVoicesForCurrentSong();
+    if (
+      pendingVoices.length > 0 &&
+      !window.confirm('Nem todos os celulares terminaram de baixar a nova música. Deseja liberar mesmo assim?')
+    ) {
+      return;
+    }
+
     ensureAudioContext();
 
     if (typeof customOffset === 'number' && Number.isFinite(customOffset)) {
@@ -931,7 +1080,12 @@
     tempoAtualSegundos = offsetSegundos;
 
     const targetTimestamp = Date.now() + COUNTDOWN_MS;
-    broadcastCommand({ acao: 'START_COUNTDOWN', targetTimestamp, offsetSegundos });
+    broadcastCommand({
+      acao: 'START_COUNTDOWN',
+      targetTimestamp,
+      offsetSegundos,
+      musicaId: selectedSong ? selectedSong.id : null,
+    });
 
     const delaySeconds = Math.max(0, (targetTimestamp - Date.now()) / 1000);
     const startCtxTime = audioContext.currentTime + delaySeconds;
@@ -979,7 +1133,12 @@
     tempoAtualSegundos = offsetSegundos;
 
     const targetTimestamp = Date.now() + leadMs;
-    broadcastCommand({ acao: 'JUMP_NOW', targetTimestamp, offsetSegundos });
+    broadcastCommand({
+      acao: 'JUMP_NOW',
+      targetTimestamp,
+      offsetSegundos,
+      musicaId: selectedSong ? selectedSong.id : null,
+    });
 
     const delaySeconds = Math.max(0, (targetTimestamp - Date.now()) / 1000);
     const startCtxTime = audioContext.currentTime + delaySeconds;
@@ -1336,7 +1495,15 @@
     stopLocalPlayback(false);
     playbackBuffer = null;
     selectedSong = musica;
+
+    for (const voz of VOICES) {
+      if (vozesConectadas[voz]) {
+        vozesConectadas[voz].loadedMusicaId = null;
+      }
+    }
+
     updateTransportUI();
+    renderSemaphore();
     renderMarkers();
 
     currentSongNameEl.textContent = musica.titulo || 'Música sem título';
@@ -1346,6 +1513,7 @@
       musicaId: musica.id,
       titulo: musica.titulo || null,
       letra: musica.letra || '',
+      musicaAtualDados: buildCurrentSongData(),
     });
     broadcastCurrentSongToSingers();
 
@@ -2081,6 +2249,10 @@
     if (redundantCommandTimer !== null) {
       clearTimeout(redundantCommandTimer);
       redundantCommandTimer = null;
+    }
+    if (redundantSongTimer !== null) {
+      clearTimeout(redundantSongTimer);
+      redundantSongTimer = null;
     }
     stopLocalPlayback();
     if (peer) {

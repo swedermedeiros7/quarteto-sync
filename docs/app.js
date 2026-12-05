@@ -81,8 +81,9 @@
   let currentVolume = 1;
 
   let loadToken = 0;
-  let currentSongId = null;
-  let loadingSongId = null;
+  let loadedMusicaId = null;
+  let loadingMusicaId = null;
+  let expectedMusicaId = null;
   let lastLobbyTitle = '';
   let lastRequestedSongId = null;
   let pendingSong = null;
@@ -495,10 +496,30 @@
   }
 
   async function loadSong(songMsg) {
+    const incomingId = songMsg.musicaId || songMsg.id || songMsg.titulo || null;
+    if (incomingId) {
+      expectedMusicaId = incomingId;
+    }
+
+    if (incomingId && incomingId === loadedMusicaId && audioBuffer) {
+      if (selectedVoice) {
+        sendToHost({
+          acao: 'SONG_READY_ACK',
+          musicaId: loadedMusicaId,
+          voz: selectedVoice,
+          deviceId,
+        });
+      }
+      return;
+    }
+
+    if (incomingId && incomingId === loadingMusicaId) {
+      return;
+    }
+
     const token = ++loadToken;
-    const incomingId = songMsg.musicaId || songMsg.titulo || null;
-    currentSongId = incomingId;
-    loadingSongId = incomingId;
+    loadedMusicaId = null;
+    loadingMusicaId = incomingId;
     lastRequestedSongId = null;
 
     if (typeof songMsg.muted === 'boolean') {
@@ -511,6 +532,7 @@
       typeof songMsg.serverTimestamp === 'number'
     ) {
       pendingLateJoin = {
+        musicaId: incomingId,
         currentOffset: songMsg.currentOffset,
         serverTimestamp: songMsg.serverTimestamp,
       };
@@ -530,14 +552,14 @@
     applyLyricsText(typeof songMsg.letra === 'string' ? songMsg.letra : '');
 
     if (!audioUrl) {
-      loadingSongId = null;
+      loadingMusicaId = null;
       setPlaybackStatus('Aguardando URL do áudio...', 'waiting');
       return;
     }
 
     if (!audioContext) {
       pendingSong = songMsg;
-      loadingSongId = null;
+      loadingMusicaId = null;
       return;
     }
 
@@ -556,34 +578,47 @@
       if (token !== loadToken) return;
 
       audioBuffer = decoded;
-      loadingSongId = null;
+      loadedMusicaId = incomingId;
+      loadingMusicaId = null;
       setAudioProgress(0, false);
       updateTimeDisplay(0);
       setPlaybackStatus('✅ Áudio carregado e pronto! Aguardando o diretor liberar o som...', 'ready');
 
-      if (pendingCountdown) {
+      if (selectedVoice && loadedMusicaId) {
+        sendToHost({
+          acao: 'SONG_READY_ACK',
+          musicaId: loadedMusicaId,
+          voz: selectedVoice,
+          deviceId,
+        });
+      }
+
+      if (pendingCountdown && (!pendingCountdown.musicaId || pendingCountdown.musicaId === loadedMusicaId)) {
         const { targetTimestamp, startOffset, showCountdown = true } = pendingCountdown;
         schedulePlaybackAt(targetTimestamp, startOffset, showCountdown);
       } else if (
-        (latestHostPlayback && latestHostPlayback.isPlaying) ||
-        pendingLateJoin
+        ((latestHostPlayback && latestHostPlayback.isPlaying) || pendingLateJoin) &&
+        (!latestHostPlayback?.musicaAtualId || latestHostPlayback.musicaAtualId === loadedMusicaId)
       ) {
         const snapshot = (latestHostPlayback && latestHostPlayback.isPlaying)
           ? latestHostPlayback
           : pendingLateJoin;
         pendingLateJoin = null;
-        const compensated = computeCompensatedOffset(
-          snapshot.currentOffset,
-          snapshot.serverTimestamp
-        );
-        if (compensated < audioBuffer.duration) {
-          startBufferAtContextTime(audioContext.currentTime, compensated);
-          setPlaybackStatus('▶ Tocando ao vivo sincronizado com o diretor', 'playing');
+        if (!snapshot.musicaId || snapshot.musicaId === loadedMusicaId) {
+          const compensated = computeCompensatedOffset(
+            snapshot.currentOffset,
+            snapshot.serverTimestamp
+          );
+          if (compensated < audioBuffer.duration) {
+            startBufferAtContextTime(audioContext.currentTime, compensated);
+            setPlaybackStatus('▶ Tocando ao vivo sincronizado com o diretor', 'playing');
+          }
         }
       }
     } catch (err) {
       if (token !== loadToken) return;
-      loadingSongId = null;
+      loadingMusicaId = null;
+      loadedMusicaId = null;
       setAudioProgress(0, false);
       console.error('Erro ao carregar áudio:', err);
       setPlaybackStatus('Falha ao carregar o áudio desta voz.', 'error');
@@ -694,6 +729,10 @@
     }
 
     pendingLateJoin = null;
+    loadedMusicaId = null;
+    loadingMusicaId = null;
+    expectedMusicaId = null;
+    audioBuffer = null;
     setDirectorMute(false);
     selectedVoice = null;
     renderVoiceCards();
@@ -765,13 +804,17 @@
     switch (acao) {
       case 'MUSICA_SELECIONADA': {
         const incomingId = msg.musicaId || msg.titulo || null;
+        if (incomingId) {
+          expectedMusicaId = incomingId;
+        }
         updateLobbySongTitle(msg.titulo);
         if (typeof msg.letra === 'string') {
           applyLyricsText(msg.letra);
         }
-        if (incomingId && incomingId !== currentSongId) {
+        if (incomingId && incomingId !== loadedMusicaId && incomingId !== loadingMusicaId) {
           stopPlayback(false);
           audioBuffer = null;
+          loadedMusicaId = null;
           pendingLateJoin = null;
           updateTimeDisplay(0);
           if (selectedVoice) {
@@ -797,18 +840,38 @@
         break;
 
       case 'CARREGAR_MUSICA':
+        if (!shouldProcessCommand(msg)) break;
         loadSong(msg);
         break;
 
       case 'START_COUNTDOWN': {
         if (!shouldProcessCommand(msg)) break;
         pendingLateJoin = null;
+        if (msg.musicaId) {
+          expectedMusicaId = msg.musicaId;
+        }
         const offsetSegundos = typeof msg.offsetSegundos === 'number'
           ? msg.offsetSegundos
           : (typeof msg.tempoAtual === 'number'
             ? msg.tempoAtual
             : (typeof msg.offset === 'number' ? msg.offset : 0));
         pausedOffset = Math.max(0, offsetSegundos);
+
+        if (expectedMusicaId && loadedMusicaId !== expectedMusicaId) {
+          stopLocalAudio(false);
+          pendingCountdown = {
+            targetTimestamp: msg.targetTimestamp,
+            startOffset: pausedOffset,
+            showCountdown: true,
+            musicaId: expectedMusicaId,
+          };
+          setPlaybackStatus('⏳ Baixando e preparando sua guia de voz...', 'loading');
+          if (selectedVoice && loadingMusicaId !== expectedMusicaId) {
+            sendToHost({ acao: 'SOLICITAR_MUSICA' });
+          }
+          break;
+        }
+
         updateTimeDisplay(pausedOffset);
         schedulePlaybackAt(msg.targetTimestamp, pausedOffset, true);
         break;
@@ -817,10 +880,29 @@
       case 'JUMP_NOW': {
         if (!shouldProcessCommand(msg)) break;
         pendingLateJoin = null;
+        if (msg.musicaId) {
+          expectedMusicaId = msg.musicaId;
+        }
         const offsetSegundos = typeof msg.offsetSegundos === 'number'
           ? msg.offsetSegundos
           : (typeof msg.tempoAtual === 'number' ? msg.tempoAtual : 0);
         pausedOffset = Math.max(0, offsetSegundos);
+
+        if (expectedMusicaId && loadedMusicaId !== expectedMusicaId) {
+          stopLocalAudio(false);
+          pendingCountdown = {
+            targetTimestamp: msg.targetTimestamp,
+            startOffset: pausedOffset,
+            showCountdown: false,
+            musicaId: expectedMusicaId,
+          };
+          setPlaybackStatus('⏳ Baixando e preparando sua guia de voz...', 'loading');
+          if (selectedVoice && loadingMusicaId !== expectedMusicaId) {
+            sendToHost({ acao: 'SOLICITAR_MUSICA' });
+          }
+          break;
+        }
+
         updateTimeDisplay(pausedOffset);
         schedulePlaybackAt(msg.targetTimestamp, pausedOffset, false);
         break;
@@ -889,6 +971,7 @@
           acao: 'HEARTBEAT_ACK',
           deviceId,
           voz: selectedVoice || null,
+          loadedMusicaId,
           clientSentAt: Date.now(),
         });
 
@@ -899,13 +982,54 @@
         const rawOffset = typeof msg.currentOffset === 'number'
           ? msg.currentOffset
           : msg.tempoAtual;
+        if (msg.musicaAtualId) {
+          expectedMusicaId = msg.musicaAtualId;
+        }
         latestHostPlayback = {
+          musicaAtualId: msg.musicaAtualId || null,
           isPlaying: hostPlaying,
           currentOffset: typeof rawOffset === 'number' ? rawOffset : 0,
           serverTimestamp: typeof msg.serverTimestamp === 'number' ? msg.serverTimestamp : clientNow,
         };
         if (lobbyLiveBadge) {
           lobbyLiveBadge.hidden = !hostPlaying;
+        }
+
+        // Autocorreção contínua de música: se o diretor mudou de música e este celular ainda não tem a atual
+        if (
+          selectedVoice &&
+          msg.musicaAtualId &&
+          msg.musicaAtualId !== loadedMusicaId &&
+          msg.musicaAtualId !== loadingMusicaId
+        ) {
+          stopLocalAudio(false);
+          audioBuffer = null;
+          loadedMusicaId = null;
+
+          const dados = msg.musicaAtualDados || msg.musicaAtualPayload;
+          if (dados && dados.audios && dados.audios[selectedVoice]) {
+            loadSong({
+              musicaId: dados.id || msg.musicaAtualId,
+              titulo: dados.titulo || msg.musicaAtualTitulo,
+              letra: dados.letra || '',
+              audioUrl: dados.audios[selectedVoice],
+              isPlaying: hostPlaying,
+              currentOffset: rawOffset,
+              serverTimestamp: msg.serverTimestamp,
+            });
+          } else if (msg.musicaAtualId !== lastRequestedSongId) {
+            lastRequestedSongId = msg.musicaAtualId;
+            sendToHost({ acao: 'SOLICITAR_MUSICA' });
+          }
+          break;
+        }
+
+        const songMatches = !msg.musicaAtualId || loadedMusicaId === msg.musicaAtualId;
+        if (!songMatches) {
+          if (isPlaying) {
+            stopLocalAudio(false);
+          }
+          break;
         }
 
         // Trava de segurança autoritativa: diretor pausado -> força parada local
@@ -936,25 +1060,14 @@
             selectedVoice &&
             audioBuffer &&
             audioContext &&
-            !loadingSongId &&
-            (!msg.musicaAtualId || msg.musicaAtualId === currentSongId) &&
+            !loadingMusicaId &&
+            songMatches &&
             compensatedPos >= 0 &&
             compensatedPos < audioBuffer.duration
           ) {
             startBufferAtContextTime(audioContext.currentTime, compensatedPos);
             setPlaybackStatus('▶ Tocando ao vivo sincronizado com o diretor', 'playing');
           }
-        }
-
-        if (
-          selectedVoice &&
-          msg.musicaAtualId &&
-          msg.musicaAtualId !== currentSongId &&
-          msg.musicaAtualId !== loadingSongId &&
-          msg.musicaAtualId !== lastRequestedSongId
-        ) {
-          lastRequestedSongId = msg.musicaAtualId;
-          sendToHost({ acao: 'SOLICITAR_MUSICA' });
         }
         break;
       }
