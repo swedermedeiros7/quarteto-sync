@@ -1,0 +1,658 @@
+(() => {
+  'use strict';
+
+  const HOST_ID = 'quarteto-regente-sync';
+  const DRIFT_THRESHOLD_SECONDS = 0.15;
+  const RECONNECT_DELAY_MS = 3000;
+
+  const VOICE_LABELS = {
+    tenor1: '1º Tenor',
+    tenor2: '2º Tenor',
+    baritono: 'Barítono',
+    baixo: 'Baixo',
+  };
+
+  // DOM Elements
+  const screenLobby = document.getElementById('screen-lobby');
+  const screenStage = document.getElementById('screen-stage');
+  const connectionStatusEl = document.getElementById('connection-status');
+  const connectionStatusText = connectionStatusEl.querySelector('.status-text');
+  const voiceCards = Array.from(document.querySelectorAll('.voice-card'));
+
+  const activeVoiceBadge = document.getElementById('active-voice-badge');
+  const btnChangeVoice = document.getElementById('btn-change-voice');
+  const songTitleEl = document.getElementById('song-title');
+  const playbackDotEl = document.getElementById('playback-dot');
+  const playbackStatusEl = document.getElementById('playback-status');
+  const volumeSlider = document.getElementById('volume-slider');
+  const volumeValueEl = document.getElementById('volume-value');
+  const lyricsContainer = document.getElementById('lyrics-container');
+  const lyricsTextEl = document.getElementById('lyrics-text');
+
+  const countdownOverlay = document.getElementById('countdown-overlay');
+  const countdownNumberEl = document.getElementById('countdown-number');
+
+  // Application State
+  let peer = null;
+  let conn = null;
+  let myPeerId = null;
+  let reconnectTimer = null;
+  let voiceTransitionTimer = null;
+
+  let clockOffset = 0;
+  let bestInitialRtt = Infinity;
+
+  let occupiedVoices = {};
+  let selectedVoice = null;
+
+  let audioContext = null;
+  let gainNode = null;
+  let audioBuffer = null;
+  let currentSource = null;
+  let currentVolume = 1;
+
+  let loadToken = 0;
+  let pendingSong = null;
+  let pendingCountdown = null;
+
+  let isPlaying = false;
+  let scheduledStartCtxTime = 0;
+  let playbackStartCtxTime = 0;
+  let countdownRafId = null;
+  let lastCountdownDigit = null;
+  let wakeLock = null;
+
+  function getSyncedNow() {
+    return Date.now() + clockOffset;
+  }
+
+  function setConnectionState(state, text) {
+    connectionStatusEl.classList.remove('status-connecting', 'status-connected', 'status-error');
+    connectionStatusEl.classList.add(`status-${state}`);
+    connectionStatusText.textContent = text;
+  }
+
+  function setPlaybackStatus(message, state = 'waiting') {
+    playbackStatusEl.textContent = message;
+    playbackDotEl.className = 'playback-dot';
+    if (state !== 'waiting') {
+      playbackDotEl.classList.add(state);
+    }
+  }
+
+  function sendToHost(payload) {
+    if (conn && conn.open) {
+      conn.send(payload);
+      return true;
+    }
+    return false;
+  }
+
+  // =========================================================
+  // SINCRONIZAÇÃO DE RELÓGIO (PING / PONG)
+  // =========================================================
+  function sendPing() {
+    sendToHost({ acao: 'PING', t0: Date.now() });
+  }
+
+  function startClockSyncBurst() {
+    bestInitialRtt = Infinity;
+    sendPing();
+    setTimeout(sendPing, 250);
+    setTimeout(sendPing, 500);
+  }
+
+  function handlePong(msg) {
+    if (typeof msg.t0 !== 'number' || typeof msg.serverTime !== 'number') return;
+    const now = Date.now();
+    const rtt = now - msg.t0;
+    const offset = msg.serverTime - ((now + msg.t0) / 2);
+
+    if (rtt <= bestInitialRtt) {
+      bestInitialRtt = rtt;
+      clockOffset = offset;
+    }
+  }
+
+  // =========================================================
+  // WEB AUDIO API
+  // =========================================================
+  function ensureAudioContext() {
+    if (!audioContext) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      audioContext = new AudioCtx();
+      gainNode = audioContext.createGain();
+      gainNode.gain.setValueAtTime(currentVolume, audioContext.currentTime);
+      gainNode.connect(audioContext.destination);
+    }
+
+    if (audioContext.state === 'suspended') {
+      audioContext.resume().catch(() => {});
+    }
+
+    // Desbloqueio de áudio em navegadores móveis dentro do gesto do usuário
+    try {
+      const silentBuffer = audioContext.createBuffer(1, 1, audioContext.sampleRate);
+      const silentSource = audioContext.createBufferSource();
+      silentSource.buffer = silentBuffer;
+      silentSource.connect(gainNode);
+      silentSource.start(0);
+    } catch (_) {
+      // Ignora caso o contexto ainda esteja inicializando
+    }
+  }
+
+  function updateVolume(value) {
+    currentVolume = Math.max(0, Math.min(1, Number(value)));
+    volumeValueEl.textContent = `${Math.round(currentVolume * 100)}%`;
+
+    if (gainNode && audioContext) {
+      gainNode.gain.setTargetAtTime(currentVolume, audioContext.currentTime, 0.015);
+    }
+  }
+
+  function cancelCountdownOverlay() {
+    if (countdownRafId !== null) {
+      cancelAnimationFrame(countdownRafId);
+      countdownRafId = null;
+    }
+    lastCountdownDigit = null;
+    countdownOverlay.hidden = true;
+  }
+
+  function stopSourceNode() {
+    if (!currentSource) return;
+    const sourceToStop = currentSource;
+    currentSource = null;
+    sourceToStop.onended = null;
+    try {
+      sourceToStop.stop(0);
+    } catch (_) {
+      // Já encerrado ou não iniciado
+    }
+    try {
+      sourceToStop.disconnect();
+    } catch (_) {
+      // Ignora erro de desconexão
+    }
+  }
+
+  function stopPlayback(resetPending = true) {
+    cancelCountdownOverlay();
+    stopSourceNode();
+    isPlaying = false;
+    scheduledStartCtxTime = 0;
+    playbackStartCtxTime = 0;
+    if (resetPending) {
+      pendingCountdown = null;
+    }
+  }
+
+  function startBufferAtContextTime(startCtxTime, audioOffsetSec) {
+    if (!audioContext || !gainNode || !audioBuffer) return;
+
+    const safeOffset = Math.max(0, audioOffsetSec);
+    if (safeOffset >= audioBuffer.duration) {
+      isPlaying = false;
+      setPlaybackStatus('Música finalizada — aguardando o diretor...', 'ready');
+      return;
+    }
+
+    stopSourceNode();
+
+    const source = audioContext.createBufferSource();
+    source.buffer = audioBuffer;
+    source.connect(gainNode);
+
+    currentSource = source;
+    scheduledStartCtxTime = startCtxTime;
+    playbackStartCtxTime = startCtxTime - safeOffset;
+    isPlaying = true;
+
+    source.onended = () => {
+      if (currentSource === source) {
+        currentSource = null;
+        isPlaying = false;
+        setPlaybackStatus('Música finalizada — aguardando o diretor...', 'ready');
+      }
+    };
+
+    source.start(startCtxTime, safeOffset);
+  }
+
+  function renderCountdownTick(targetTimestamp) {
+    const remainingMs = targetTimestamp - getSyncedNow();
+
+    if (remainingMs <= 0) {
+      cancelCountdownOverlay();
+      setPlaybackStatus('Tocando em sincronia...', 'playing');
+      return;
+    }
+
+    const digit = Math.max(1, Math.ceil(remainingMs / 1000));
+    countdownOverlay.hidden = false;
+
+    if (digit !== lastCountdownDigit) {
+      lastCountdownDigit = digit;
+      countdownNumberEl.textContent = String(digit);
+      countdownNumberEl.classList.remove('countdown-pop');
+      // Força reflow para reiniciar a animação a cada número
+      void countdownNumberEl.offsetWidth;
+      countdownNumberEl.classList.add('countdown-pop');
+    }
+
+    countdownRafId = requestAnimationFrame(() => renderCountdownTick(targetTimestamp));
+  }
+
+  function schedulePlaybackAt(targetTimestamp, startOffset = 0) {
+    if (typeof targetTimestamp !== 'number') return;
+
+    if (!audioContext || !audioBuffer) {
+      pendingCountdown = { targetTimestamp, startOffset };
+      setPlaybackStatus('Carregando áudio para iniciar...', 'waiting');
+      return;
+    }
+
+    pendingCountdown = null;
+    cancelCountdownOverlay();
+
+    if (audioContext.state === 'suspended') {
+      audioContext.resume().catch(() => {});
+    }
+
+    const delayMs = targetTimestamp - getSyncedNow();
+
+    if (delayMs > 0) {
+      const startCtxTime = audioContext.currentTime + (delayMs / 1000);
+      startBufferAtContextTime(startCtxTime, startOffset);
+      setPlaybackStatus('Contagem regressiva iniciada...', 'ready');
+      renderCountdownTick(targetTimestamp);
+    } else {
+      const catchUpOffset = startOffset + (Math.abs(delayMs) / 1000);
+      startBufferAtContextTime(audioContext.currentTime, catchUpOffset);
+      if (isPlaying) {
+        setPlaybackStatus('Tocando em sincronia...', 'playing');
+      }
+    }
+  }
+
+  function handleHeartbeat(tempoAtual) {
+    if (typeof tempoAtual !== 'number' || !isPlaying || !audioBuffer || !audioContext) {
+      return;
+    }
+
+    // Não ajusta antes do instante agendado de início após o countdown
+    if (audioContext.currentTime < scheduledStartCtxTime) {
+      return;
+    }
+
+    const localPos = audioContext.currentTime - playbackStartCtxTime;
+    const drift = Math.abs(localPos - tempoAtual);
+
+    if (drift > DRIFT_THRESHOLD_SECONDS && tempoAtual >= 0 && tempoAtual < audioBuffer.duration) {
+      startBufferAtContextTime(audioContext.currentTime, tempoAtual);
+    }
+  }
+
+  async function loadSong(songMsg) {
+    const token = ++loadToken;
+    stopPlayback(false);
+    audioBuffer = null;
+
+    const titulo = songMsg.titulo || 'Música sem título';
+    const letra = typeof songMsg.letra === 'string' ? songMsg.letra : '';
+    const audioUrl = songMsg.audioUrl || (selectedVoice && songMsg.audios && songMsg.audios[selectedVoice]);
+
+    songTitleEl.textContent = titulo;
+    if (letra.trim()) {
+      lyricsTextEl.textContent = letra;
+      lyricsTextEl.classList.remove('lyrics-empty');
+    } else {
+      lyricsTextEl.textContent = 'Letra não informada para esta música.';
+      lyricsTextEl.classList.add('lyrics-empty');
+    }
+    lyricsContainer.scrollTo({ top: 0, behavior: 'smooth' });
+
+    if (!audioUrl) {
+      setPlaybackStatus('Aguardando URL do áudio...', 'waiting');
+      return;
+    }
+
+    if (!audioContext) {
+      pendingSong = songMsg;
+      return;
+    }
+
+    pendingSong = null;
+    setPlaybackStatus('Baixando e preparando áudio...', 'waiting');
+
+    try {
+      const response = await fetch(audioUrl);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const arrayBuffer = await response.arrayBuffer();
+      const decoded = await audioContext.decodeAudioData(arrayBuffer);
+
+      if (token !== loadToken) return;
+
+      audioBuffer = decoded;
+      setPlaybackStatus('Áudio pronto! Aguardando o diretor liberar o som...', 'ready');
+
+      if (pendingCountdown) {
+        const { targetTimestamp, startOffset } = pendingCountdown;
+        schedulePlaybackAt(targetTimestamp, startOffset);
+      }
+    } catch (err) {
+      if (token !== loadToken) return;
+      console.error('Erro ao carregar áudio:', err);
+      setPlaybackStatus('Falha ao carregar o áudio desta voz.', 'error');
+    }
+  }
+
+  // =========================================================
+  // LOBBY, VOZES E NAVEGAÇÃO ENTRE TELAS
+  // =========================================================
+  function normalizeOccupiedVoices(rawState) {
+    const next = {};
+    if (Array.isArray(rawState)) {
+      for (const voz of rawState) {
+        if (VOICE_LABELS[voz]) {
+          next[voz] = true;
+        }
+      }
+      return next;
+    }
+
+    if (rawState && typeof rawState === 'object') {
+      for (const voz of Object.keys(VOICE_LABELS)) {
+        const value = rawState[voz];
+        if (value) {
+          next[voz] = value;
+        }
+      }
+    }
+    return next;
+  }
+
+  function isVoiceOccupiedByOther(voz) {
+    const occupant = occupiedVoices[voz];
+    if (!occupant) return false;
+    if (typeof occupant === 'string' && myPeerId && occupant === myPeerId) {
+      return false;
+    }
+    return true;
+  }
+
+  function renderVoiceCards() {
+    for (const card of voiceCards) {
+      const voz = card.dataset.voz;
+      const statusSpan = card.querySelector('.voice-status');
+      const isSelected = selectedVoice === voz;
+      const occupied = !isSelected && isVoiceOccupiedByOther(voz);
+
+      card.classList.toggle('selected', isSelected);
+      card.classList.toggle('occupied', occupied);
+      card.disabled = occupied;
+
+      if (isSelected) {
+        statusSpan.textContent = 'Selecionada';
+      } else if (occupied) {
+        statusSpan.textContent = 'Em uso';
+      } else {
+        statusSpan.textContent = 'Disponível';
+      }
+    }
+  }
+
+  async function requestWakeLock() {
+    if (!('wakeLock' in navigator)) return;
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+    } catch (_) {
+      // Navegador não permitiu ou economia de bateria ativa
+    }
+  }
+
+  function releaseWakeLock() {
+    if (!wakeLock) return;
+    wakeLock.release().catch(() => {});
+    wakeLock = null;
+  }
+
+  function enterStageScreen(voz) {
+    activeVoiceBadge.textContent = VOICE_LABELS[voz] || voz;
+    screenLobby.hidden = true;
+    screenStage.hidden = false;
+    requestWakeLock();
+
+    if (pendingSong) {
+      const songToLoad = pendingSong;
+      pendingSong = null;
+      loadSong(songToLoad);
+    }
+  }
+
+  function returnToLobby(notifyHost = true) {
+    if (voiceTransitionTimer) {
+      clearTimeout(voiceTransitionTimer);
+      voiceTransitionTimer = null;
+    }
+
+    if (notifyHost && selectedVoice) {
+      sendToHost({ acao: 'LIBERAR_VOZ' });
+    }
+
+    stopPlayback(true);
+    selectedVoice = null;
+    renderVoiceCards();
+    releaseWakeLock();
+
+    screenStage.hidden = true;
+    screenLobby.hidden = false;
+  }
+
+  function handleVoiceSelection(card) {
+    const voz = card.dataset.voz;
+    if (!voz || card.disabled) return;
+
+    // Inicializa/desbloqueia o AudioContext diretamente no toque do usuário
+    ensureAudioContext();
+
+    selectedVoice = voz;
+    renderVoiceCards();
+    sendToHost({ acao: 'SELECIONAR_VOZ', voz });
+
+    if (voiceTransitionTimer) {
+      clearTimeout(voiceTransitionTimer);
+    }
+
+    voiceTransitionTimer = setTimeout(() => {
+      voiceTransitionTimer = null;
+      if (selectedVoice === voz) {
+        enterStageScreen(voz);
+      }
+    }, 220);
+  }
+
+  // =========================================================
+  // MENSAGENS DO HOST (PEERJS)
+  // =========================================================
+  function handleHostMessage(msg) {
+    if (!msg || typeof msg !== 'object') return;
+
+    const acao = msg.acao;
+
+    if (acao === 'PONG') {
+      handlePong(msg);
+      return;
+    }
+
+    // Atualiza mapa de vozes ocupadas caso venha em qualquer formato de estado
+    const rawVoices = msg.vozes || msg.vozesOcupadas || msg.ocupadas || msg.estadoVozes;
+    if (
+      rawVoices !== undefined ||
+      acao === 'ESTADO_VOZES' ||
+      acao === 'VOZES_OCUPADAS' ||
+      acao === 'ATUALIZAR_VOZES' ||
+      acao === 'ESTADO' ||
+      acao === 'SYNC_STATE'
+    ) {
+      occupiedVoices = normalizeOccupiedVoices(rawVoices || {});
+      renderVoiceCards();
+    }
+
+    switch (acao) {
+      case 'VOZ_RECUSADA':
+      case 'VOZ_OCUPADA':
+        if (selectedVoice && (!msg.voz || msg.voz === selectedVoice)) {
+          returnToLobby(false);
+        }
+        break;
+
+      case 'CARREGAR_MUSICA':
+        loadSong(msg);
+        break;
+
+      case 'START_COUNTDOWN':
+        schedulePlaybackAt(msg.targetTimestamp, msg.tempoAtual || msg.offset || 0);
+        break;
+
+      case 'PAUSE':
+      case 'STOP':
+        stopPlayback(true);
+        setPlaybackStatus('Pausado pelo diretor — aguardando...', 'paused');
+        break;
+
+      case 'HEARTBEAT':
+        handleHeartbeat(msg.tempoAtual);
+        break;
+
+      default:
+        break;
+    }
+  }
+
+  function scheduleReconnect() {
+    if (reconnectTimer) return;
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      connectToHost();
+    }, RECONNECT_DELAY_MS);
+  }
+
+  function connectToHost() {
+    if (!peer || peer.destroyed || peer.disconnected) return;
+    if (conn && conn.open) return;
+
+    if (conn) {
+      try {
+        conn.close();
+      } catch (_) {}
+      conn = null;
+    }
+
+    setConnectionState('connecting', 'Conectando ao diretor...');
+
+    const nextConn = peer.connect(HOST_ID, { reliable: true });
+    conn = nextConn;
+
+    nextConn.on('open', () => {
+      if (conn !== nextConn) return;
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+
+      setConnectionState('connected', 'Conectado ao diretor');
+      startClockSyncBurst();
+
+      if (selectedVoice) {
+        sendToHost({ acao: 'SELECIONAR_VOZ', voz: selectedVoice });
+      }
+    });
+
+    nextConn.on('data', (data) => {
+      if (conn !== nextConn) return;
+      handleHostMessage(data);
+    });
+
+    nextConn.on('close', () => {
+      if (conn !== nextConn) return;
+      conn = null;
+      setConnectionState('connecting', 'Reconectando ao diretor...');
+      scheduleReconnect();
+    });
+
+    nextConn.on('error', (err) => {
+      console.error('Erro na conexão com o host:', err);
+      if (conn !== nextConn) return;
+      setConnectionState('error', 'Diretor indisponível — tentando...');
+      scheduleReconnect();
+    });
+  }
+
+  function initPeer() {
+    if (typeof Peer === 'undefined') {
+      setConnectionState('error', 'Erro ao carregar PeerJS');
+      return;
+    }
+
+    setConnectionState('connecting', 'Conectando ao diretor...');
+    peer = new Peer();
+
+    peer.on('open', (id) => {
+      myPeerId = id;
+      connectToHost();
+    });
+
+    peer.on('disconnected', () => {
+      setConnectionState('connecting', 'Reconectando ao servidor...');
+      if (peer && !peer.destroyed) {
+        peer.reconnect();
+      }
+    });
+
+    peer.on('error', (err) => {
+      console.error('Erro PeerJS:', err);
+      if (err && err.type === 'peer-unavailable') {
+        setConnectionState('connecting', 'Aguardando diretor abrir sala...');
+      } else {
+        setConnectionState('error', 'Falha de conexão — tentando...');
+      }
+      scheduleReconnect();
+    });
+  }
+
+  // =========================================================
+  // EVENT LISTENERS
+  // =========================================================
+  for (const card of voiceCards) {
+    card.addEventListener('click', () => handleVoiceSelection(card));
+  }
+
+  btnChangeVoice.addEventListener('click', () => returnToLobby(true));
+
+  volumeSlider.addEventListener('input', (event) => {
+    updateVolume(event.target.value);
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !screenStage.hidden) {
+      requestWakeLock();
+      if (audioContext && audioContext.state === 'suspended') {
+        audioContext.resume().catch(() => {});
+      }
+    }
+  });
+
+  window.addEventListener('pagehide', () => {
+    if (selectedVoice) {
+      sendToHost({ acao: 'LIBERAR_VOZ' });
+    }
+  });
+
+  renderVoiceCards();
+  updateVolume(volumeSlider.value);
+  initPeer();
+})();

@@ -1,0 +1,128 @@
+name: Converter Audios
+
+on:
+  workflow_dispatch:
+    inputs:
+      titulo:
+        description: "Título da música"
+        required: true
+        type: string
+      letra:
+        description: "Letra da música"
+        required: true
+        type: string
+      url_playback:
+        description: "URL do áudio de playback"
+        required: true
+        type: string
+      url_tenor1:
+        description: "URL do áudio do Tenor 1"
+        required: true
+        type: string
+      url_tenor2:
+        description: "URL do áudio do Tenor 2"
+        required: true
+        type: string
+      url_baritono:
+        description: "URL do áudio do Barítono"
+        required: true
+        type: string
+      url_baixo:
+        description: "URL do áudio do Baixo"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: converter-audios
+  cancel-in-progress: false
+
+jobs:
+  converter:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Instalar dependências
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          sudo curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp
+          sudo chmod a+rx /usr/local/bin/yt-dlp
+          yt-dlp --version
+          ffmpeg -version | head -n 1
+
+      - name: Gerar ID único
+        run: |
+          echo "MUSICA_ID=musica_$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Baixar e converter áudios
+        env:
+          URL_PLAYBACK: ${{ inputs.url_playback }}
+          URL_TENOR1: ${{ inputs.url_tenor1 }}
+          URL_TENOR2: ${{ inputs.url_tenor2 }}
+          URL_BARITONO: ${{ inputs.url_baritono }}
+          URL_BAIXO: ${{ inputs.url_baixo }}
+        run: |
+          mkdir -p docs/audios
+
+          baixar_audio() {
+            local voz="$1"
+            local url="$2"
+            yt-dlp --no-playlist -x --audio-format mp3 --audio-quality 64K --postprocessor-args "-ac 1" -o "docs/audios/${MUSICA_ID}_${voz}.%(ext)s" "$url"
+            if [ ! -f "docs/audios/${MUSICA_ID}_${voz}.mp3" ]; then
+              echo "Erro: arquivo docs/audios/${MUSICA_ID}_${voz}.mp3 não foi gerado." >&2
+              exit 1
+            fi
+          }
+
+          baixar_audio "playback" "$URL_PLAYBACK"
+          baixar_audio "tenor1" "$URL_TENOR1"
+          baixar_audio "tenor2" "$URL_TENOR2"
+          baixar_audio "baritono" "$URL_BARITONO"
+          baixar_audio "baixo" "$URL_BAIXO"
+
+      - name: Atualizar docs/repertorio.json
+        env:
+          TITULO: ${{ inputs.titulo }}
+          LETRA: ${{ inputs.letra }}
+        run: |
+          python3 - <<'EOF'
+          import json
+          import os
+          from pathlib import Path
+
+          repertorio_path = Path("docs/repertorio.json")
+          with repertorio_path.open("r", encoding="utf-8") as f:
+              repertorio = json.load(f)
+
+          musica_id = os.environ["MUSICA_ID"]
+          novo_item = {
+              "id": musica_id,
+              "titulo": os.environ["TITULO"],
+              "letra": os.environ["LETRA"],
+              "audios": {
+                  "playback": f"audios/{musica_id}_playback.mp3",
+                  "tenor1": f"audios/{musica_id}_tenor1.mp3",
+                  "tenor2": f"audios/{musica_id}_tenor2.mp3",
+                  "baritono": f"audios/{musica_id}_baritono.mp3",
+                  "baixo": f"audios/{musica_id}_baixo.mp3",
+              },
+          }
+
+          repertorio.append(novo_item)
+          with repertorio_path.open("w", encoding="utf-8") as f:
+              json.dump(repertorio, f, indent=2, ensure_ascii=False)
+              f.write("\n")
+          EOF
+
+      - name: Commit e push
+        run: |
+          git config user.name "GitHub Actions"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/
+          git commit -m "chore: adiciona musica"
+          git push

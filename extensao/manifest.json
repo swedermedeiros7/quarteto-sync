@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Quarteto Sync — Regente",
+  "version": "1.0.0",
+  "description": "Painel do regente para sincronizar ensaios e cadastrar músicas do quarteto.",
+  "permissions": [
+    "sidePanel",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://api.github.com/*",
+    "https://www.youtube.com/*",
+    "https://lrclib.net/*",
+    "https://*.github.io/*"
+  ],
+  "action": {
+    "default_title": "Abrir Quarteto Sync"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}

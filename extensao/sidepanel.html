@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quarteto Sync — Regente</title>
+  <link rel="stylesheet" href="sidepanel.css">
+  <script src="peerjs.min.js" defer></script>
+  <script src="sidepanel.js" defer></script>
+</head>
+<body>
+  <div class="panel-shell">
+    <header class="panel-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">♪</span>
+        <div>
+          <h1>Quarteto Sync</h1>
+          <span class="brand-sub">Painel do Regente</span>
+        </div>
+      </div>
+
+      <div class="host-status-wrap">
+        <div id="host-status" class="host-status status-connecting" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span class="status-text">Iniciando Host...</span>
+        </div>
+        <button type="button" id="btn-reconnect-host" class="btn-reconnect" hidden title="Reconectar Host PeerJS">
+          Reconectar
+        </button>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Abas do regente">
+      <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="ensaio">
+        Ensaio Ao Vivo
+      </button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="cadastrar">
+        Cadastrar Música
+      </button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="config">
+        Configurações
+      </button>
+    </nav>
+
+    <main class="tab-content-area">
+      <!-- ABA 1: ENSAIO AO VIVO -->
+      <section id="tab-ensaio" class="tab-panel" role="tabpanel">
+        <div class="section-block">
+          <div class="section-header-row">
+            <h2>Semáforo das Vozes</h2>
+            <span id="connected-count" class="muted-tag">0 conectados</span>
+          </div>
+          <div class="voices-semaphore">
+            <div class="voice-light" data-voz="tenor1">
+              <span class="light-dot" aria-hidden="true"></span>
+              <span class="light-name">1º Tenor</span>
+            </div>
+            <div class="voice-light" data-voz="tenor2">
+              <span class="light-dot" aria-hidden="true"></span>
+              <span class="light-name">2º Tenor</span>
+            </div>
+            <div class="voice-light" data-voz="baritono">
+              <span class="light-dot" aria-hidden="true"></span>
+              <span class="light-name">Barítono</span>
+            </div>
+            <div class="voice-light" data-voz="baixo">
+              <span class="light-dot" aria-hidden="true"></span>
+              <span class="light-name">Baixo</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="section-block controls-card">
+          <div class="current-song-row">
+            <div class="current-song-meta">
+              <span class="meta-label">Música selecionada</span>
+              <strong id="current-song-name" class="current-song-name">Nenhuma música selecionada</strong>
+            </div>
+            <span id="playback-timer" class="playback-timer">00:00 / 00:00</span>
+          </div>
+
+          <p id="playback-status" class="playback-status">Selecione uma música no repertório abaixo.</p>
+
+          <div class="transport-actions">
+            <button type="button" id="btn-play" class="btn-play" disabled>
+              ▶ LIBERAR SOM (3, 2, 1)
+            </button>
+            <button type="button" id="btn-pause" class="btn-pause" disabled>
+              ⏸ PAUSAR TODOS
+            </button>
+          </div>
+
+          <label class="pc-volume-row" for="pc-volume-slider">
+            <span class="pc-volume-label">Playback PC</span>
+            <input type="range" id="pc-volume-slider" min="0" max="1" step="0.01" value="1">
+            <span id="pc-volume-value" class="pc-volume-value">100%</span>
+          </label>
+        </div>
+
+        <div class="section-block repertorio-block">
+          <div class="section-header-row">
+            <h2>Repertório</h2>
+            <button type="button" id="btn-refresh-songs" class="btn-small">Atualizar</button>
+          </div>
+          <p id="songs-status" class="songs-status">Carregando repertório...</p>
+          <div id="songs-list" class="songs-list"></div>
+        </div>
+      </section>
+
+      <!-- ABA 2: CADASTRAR MÚSICA -->
+      <section id="tab-cadastrar" class="tab-panel" role="tabpanel" hidden>
+        <form id="form-cadastrar" class="form-stack">
+          <div class="field-group">
+            <label for="input-url-playback">Link do Playback (YouTube ou URL direta)</label>
+            <input
+              type="url"
+              id="input-url-playback"
+              placeholder="https://www.youtube.com/watch?v=..."
+              required
+            >
+            <span id="lookup-status" class="field-hint">Cole o link do playback para buscar título e letra automaticamente.</span>
+          </div>
+
+          <div class="field-group">
+            <div class="field-label-row">
+              <label for="input-titulo">Título da Música</label>
+              <button type="button" id="btn-search-lyrics" class="btn-link">Buscar letra</button>
+            </div>
+            <input type="text" id="input-titulo" placeholder="Ex: Porque Ele Vive" required>
+          </div>
+
+          <div class="field-group">
+            <label for="input-letra">Letra</label>
+            <textarea
+              id="input-letra"
+              rows="6"
+              placeholder="Cole ou edite a letra da música..."
+              required
+            ></textarea>
+          </div>
+
+          <div class="voices-inputs-grid">
+            <div class="field-group">
+              <label for="input-url-tenor1">Link 1º Tenor</label>
+              <input type="url" id="input-url-tenor1" placeholder="https://..." required>
+            </div>
+
+            <div class="field-group">
+              <label for="input-url-tenor2">Link 2º Tenor</label>
+              <input type="url" id="input-url-tenor2" placeholder="https://..." required>
+            </div>
+
+            <div class="field-group">
+              <label for="input-url-baritono">Link Barítono</label>
+              <input type="url" id="input-url-baritono" placeholder="https://..." required>
+            </div>
+
+            <div class="field-group">
+              <label for="input-url-baixo">Link Baixo</label>
+              <input type="url" id="input-url-baixo" placeholder="https://..." required>
+            </div>
+          </div>
+
+          <button type="submit" id="btn-convert" class="btn-primary-submit">
+            Converter e Salvar na Nuvem
+          </button>
+        </form>
+
+        <div id="workflow-status-box" class="workflow-status-box" hidden>
+          <div class="workflow-status-header">
+            <span id="workflow-badge" class="workflow-badge">Processando</span>
+            <a id="workflow-run-link" class="workflow-link" href="#" target="_blank" rel="noopener noreferrer" hidden>
+              Ver execução ↗
+            </a>
+          </div>
+          <p id="workflow-status-text" class="workflow-status-text"></p>
+        </div>
+      </section>
+
+      <!-- ABA 3: CONFIGURAÇÕES -->
+      <section id="tab-config" class="tab-panel" role="tabpanel" hidden>
+        <form id="form-config" class="form-stack">
+          <div class="field-group">
+            <label for="input-github-token">GitHub Token (PAT com permissão actions/workflow)</label>
+            <div class="password-row">
+              <input
+                type="password"
+                id="input-github-token"
+                placeholder="ghp_... ou github_pat_..."
+                autocomplete="off"
+              >
+              <button type="button" id="btn-toggle-token" class="btn-small">Mostrar</button>
+            </div>
+            <span class="field-hint">Salvo via chrome.storage.sync na sua conta do navegador.</span>
+          </div>
+
+          <div class="field-group">
+            <label for="input-github-repo">Repositório (owner/repo)</label>
+            <input
+              type="text"
+              id="input-github-repo"
+              placeholder="swedermedeiros7/quarteto-sync"
+              value="swedermedeiros7/quarteto-sync"
+              required
+            >
+          </div>
+
+          <button type="submit" id="btn-save-config" class="btn-primary-submit">
+            Salvar Configurações
+          </button>
+
+          <p id="config-status" class="config-status" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <!-- OVERLAY DE CONTAGEM REGRESSIVA -->
+  <div id="countdown-overlay" class="countdown-overlay" hidden role="dialog" aria-label="Contagem regressiva">
+    <div class="countdown-box">
+      <span id="countdown-number" class="countdown-number">3</span>
+      <span class="countdown-caption">Liberando som para todos...</span>
+    </div>
+  </div>
+</body>
+</html>
