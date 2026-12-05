@@ -6,6 +6,7 @@
   const WORKFLOW_FILE = 'converter-audios.yml';
   const COUNTDOWN_MS = 3000;
   const HEARTBEAT_INTERVAL_MS = 2000;
+  const VOICE_STALE_TIMEOUT_MS = 7000;
   const WORKFLOW_POLL_MS = 5000;
   const VOICES = ['tenor1', 'tenor2', 'baritono', 'baixo'];
 
@@ -83,7 +84,7 @@
 
   let peer = null;
   const connections = new Map();
-  const vozesOcupadas = {
+  const vozesConectadas = {
     tenor1: null,
     tenor2: null,
     baritono: null,
@@ -248,22 +249,97 @@
 
   function getVoiceOfPeer(peerId) {
     for (const voz of VOICES) {
-      if (vozesOcupadas[voz] === peerId) {
+      const entry = vozesConectadas[voz];
+      if (entry && entry.peerId === peerId) {
         return voz;
       }
     }
     return null;
   }
 
-  function releaseVoiceOfPeer(peerId) {
+  function releaseVoicesByIdentity({ peerId = null, deviceId = null, voz = null } = {}) {
     let changed = false;
-    for (const voz of VOICES) {
-      if (vozesOcupadas[voz] === peerId) {
-        vozesOcupadas[voz] = null;
+    const targetVoices = voz && VOICES.includes(voz) ? [voz] : VOICES;
+
+    for (const v of targetVoices) {
+      const entry = vozesConectadas[v];
+      if (!entry) continue;
+      const matchPeer = Boolean(peerId && entry.peerId === peerId);
+      const matchDevice = Boolean(deviceId && entry.deviceId === deviceId);
+      if (matchPeer || matchDevice) {
+        vozesConectadas[v] = null;
         changed = true;
       }
     }
     return changed;
+  }
+
+  function sanitizeVoiceRegistry() {
+    const now = Date.now();
+    let changed = false;
+
+    // 1. Remover conexões fechadas e entradas sem conexão aberta ou com timeout (> 7s)
+    for (const [pid, c] of connections.entries()) {
+      if (!c || !c.open) {
+        connections.delete(pid);
+      }
+    }
+
+    for (const voz of VOICES) {
+      const entry = vozesConectadas[voz];
+      if (!entry) continue;
+
+      const conn = entry.peerId ? connections.get(entry.peerId) : null;
+      const expired = typeof entry.lastSeen !== 'number' || (now - entry.lastSeen > VOICE_STALE_TIMEOUT_MS);
+
+      if (!conn || !conn.open || expired) {
+        vozesConectadas[voz] = null;
+        changed = true;
+      }
+    }
+
+    // 2. Regra estrita 1 aparelho = no máximo 1 voz (deduplicação por peerId e deviceId)
+    const activeEntries = [];
+    for (const voz of VOICES) {
+      const entry = vozesConectadas[voz];
+      if (entry) {
+        activeEntries.push({ voz, entry });
+      }
+    }
+    activeEntries.sort((a, b) => (b.entry.lastSeen || 0) - (a.entry.lastSeen || 0));
+
+    const seenPeers = new Set();
+    const seenDevices = new Set();
+
+    for (const { voz, entry } of activeEntries) {
+      const dupPeer = entry.peerId && seenPeers.has(entry.peerId);
+      const dupDevice = entry.deviceId && seenDevices.has(entry.deviceId);
+      if (dupPeer || dupDevice) {
+        vozesConectadas[voz] = null;
+        changed = true;
+        continue;
+      }
+      if (entry.peerId) seenPeers.add(entry.peerId);
+      if (entry.deviceId) seenDevices.add(entry.deviceId);
+    }
+
+    return changed;
+  }
+
+  function getOccupiedPeerMap() {
+    const map = {};
+    for (const voz of VOICES) {
+      map[voz] = vozesConectadas[voz] ? vozesConectadas[voz].peerId : null;
+    }
+    return map;
+  }
+
+  function getOccupiedDeviceMap() {
+    const map = {};
+    for (const voz of VOICES) {
+      map[voz] = vozesConectadas[voz] ? vozesConectadas[voz].deviceId : null;
+    }
+    return map;
   }
 
   function isActivelyPlaying() {
@@ -275,7 +351,8 @@
   function renderSemaphore() {
     for (const light of voiceLights) {
       const voz = light.dataset.voz;
-      const occupied = Boolean(vozesOcupadas[voz]);
+      const entry = vozesConectadas[voz];
+      const occupied = Boolean(entry);
       const muted = Boolean(vozesSilenciadas[voz]);
 
       light.classList.toggle('online', occupied);
@@ -306,10 +383,13 @@
   function toggleVoiceMute(voz) {
     if (!VOICES.includes(voz)) return;
     vozesSilenciadas[voz] = !vozesSilenciadas[voz];
+    if (vozesConectadas[voz]) {
+      vozesConectadas[voz].muted = vozesSilenciadas[voz];
+    }
     renderSemaphore();
 
-    const peerId = vozesOcupadas[voz];
-    const conn = peerId ? connections.get(peerId) : null;
+    const entry = vozesConectadas[voz];
+    const conn = entry && entry.peerId ? connections.get(entry.peerId) : null;
     if (conn && conn.open) {
       conn.send({ acao: 'SET_MUTE', muted: vozesSilenciadas[voz] });
       if (!vozesSilenciadas[voz] && isActivelyPlaying()) {
@@ -330,15 +410,16 @@
 
   function releaseVoice(voz) {
     if (!VOICES.includes(voz)) return;
-    const peerId = vozesOcupadas[voz];
-    if (!peerId) return;
+    const entry = vozesConectadas[voz];
+    if (!entry) return;
 
-    vozesOcupadas[voz] = null;
-    const conn = connections.get(peerId);
+    vozesConectadas[voz] = null;
+    const conn = entry.peerId ? connections.get(entry.peerId) : null;
     if (conn && conn.open) {
       conn.send({ acao: 'VOZ_LIBERADA_PELO_DIRETOR', voz });
     }
 
+    sanitizeVoiceRegistry();
     renderSemaphore();
     broadcast(buildVoiceStatePayload());
   }
@@ -360,9 +441,11 @@
   }
 
   function buildVoiceStatePayload() {
+    sanitizeVoiceRegistry();
     return {
       acao: 'ESTADO_VOZES',
-      vozesOcupadas: { ...vozesOcupadas },
+      vozesOcupadas: getOccupiedPeerMap(),
+      vozesDispositivos: getOccupiedDeviceMap(),
       isPlaying: isActivelyPlaying(),
       musicaAtualId: selectedSong ? selectedSong.id : null,
       musicaAtualTitulo: selectedSong ? selectedSong.titulo : null,
@@ -381,9 +464,18 @@
 
   function handlePeerMessage(conn, msg) {
     if (!msg || typeof msg !== 'object') return;
+    const msgDeviceId = typeof msg.deviceId === 'string' && msg.deviceId.trim()
+      ? msg.deviceId.trim()
+      : null;
 
     switch (msg.acao) {
       case 'PING':
+        for (const voz of VOICES) {
+          const entry = vozesConectadas[voz];
+          if (entry && (entry.peerId === conn.peer || (msgDeviceId && entry.deviceId === msgDeviceId))) {
+            entry.lastSeen = Date.now();
+          }
+        }
         conn.send({
           acao: 'PONG',
           t0: msg.t0,
@@ -395,17 +487,32 @@
         const voz = msg.voz;
         if (!VOICES.includes(voz)) return;
 
-        if (vozesOcupadas[voz] && vozesOcupadas[voz] !== conn.peer) {
+        sanitizeVoiceRegistry();
+        const existing = vozesConectadas[voz];
+        const occupiedByDifferentPeer = existing &&
+          existing.peerId !== conn.peer &&
+          (!msgDeviceId || existing.deviceId !== msgDeviceId);
+
+        if (occupiedByDifferentPeer) {
           conn.send({
             acao: 'VOZ_OCUPADA',
             voz,
-            vozesOcupadas: { ...vozesOcupadas },
+            vozesOcupadas: getOccupiedPeerMap(),
+            vozesDispositivos: getOccupiedDeviceMap(),
           });
           return;
         }
 
-        releaseVoiceOfPeer(conn.peer);
-        vozesOcupadas[voz] = conn.peer;
+        // Remove este aparelho/peer de qualquer outra voz antes de registrar na nova
+        releaseVoicesByIdentity({ peerId: conn.peer, deviceId: msgDeviceId });
+        vozesConectadas[voz] = {
+          peerId: conn.peer,
+          deviceId: msgDeviceId,
+          lastSeen: Date.now(),
+          muted: Boolean(vozesSilenciadas[voz]),
+        };
+
+        sanitizeVoiceRegistry();
         renderSemaphore();
         broadcast(buildVoiceStatePayload());
 
@@ -415,12 +522,65 @@
         break;
       }
 
-      case 'LIBERAR_VOZ':
-        if (releaseVoiceOfPeer(conn.peer)) {
+      case 'SAIR_VOZ':
+      case 'LIBERAR_VOZ': {
+        const releasedSpecific = releaseVoicesByIdentity({
+          peerId: conn.peer,
+          deviceId: msgDeviceId,
+          voz: msg.voz || null,
+        });
+        const releasedAny = releaseVoicesByIdentity({
+          peerId: conn.peer,
+          deviceId: msgDeviceId,
+        });
+        const sanitized = sanitizeVoiceRegistry();
+        if (releasedSpecific || releasedAny || sanitized) {
           renderSemaphore();
           broadcast(buildVoiceStatePayload());
         }
         break;
+      }
+
+      case 'HEARTBEAT_ACK': {
+        const ackVoz = msg.voz;
+        let stateChanged = false;
+
+        if (!ackVoz || !VOICES.includes(ackVoz)) {
+          // Celular está na Tela 1 (Lobby): remove de qualquer voz fantasma
+          if (releaseVoicesByIdentity({ peerId: conn.peer, deviceId: msgDeviceId })) {
+            stateChanged = true;
+          }
+        } else {
+          const currentEntry = vozesConectadas[ackVoz];
+          if (
+            currentEntry &&
+            (currentEntry.peerId === conn.peer || (msgDeviceId && currentEntry.deviceId === msgDeviceId))
+          ) {
+            currentEntry.peerId = conn.peer;
+            if (msgDeviceId) currentEntry.deviceId = msgDeviceId;
+            currentEntry.lastSeen = Date.now();
+            currentEntry.muted = Boolean(vozesSilenciadas[ackVoz]);
+          } else if (!currentEntry) {
+            releaseVoicesByIdentity({ peerId: conn.peer, deviceId: msgDeviceId });
+            vozesConectadas[ackVoz] = {
+              peerId: conn.peer,
+              deviceId: msgDeviceId,
+              lastSeen: Date.now(),
+              muted: Boolean(vozesSilenciadas[ackVoz]),
+            };
+            stateChanged = true;
+          }
+        }
+
+        if (sanitizeVoiceRegistry()) {
+          stateChanged = true;
+        }
+        if (stateChanged) {
+          renderSemaphore();
+          broadcast(buildVoiceStatePayload());
+        }
+        break;
+      }
 
       case 'SOLICITAR_MUSICA': {
         const voz = getVoiceOfPeer(conn.peer);
@@ -439,9 +599,10 @@
     if (connections.get(conn.peer) === conn) {
       connections.delete(conn.peer);
     }
-    const released = releaseVoiceOfPeer(conn.peer);
+    const released = releaseVoicesByIdentity({ peerId: conn.peer });
+    const sanitized = sanitizeVoiceRegistry();
     renderSemaphore();
-    if (released) {
+    if (released || sanitized) {
       broadcast(buildVoiceStatePayload());
     }
   }
@@ -461,7 +622,7 @@
 
     connections.clear();
     for (const voz of VOICES) {
-      vozesOcupadas[voz] = null;
+      vozesConectadas[voz] = null;
     }
     renderSemaphore();
     setHostStatus('connecting', 'Iniciando Host...', false);
@@ -547,6 +708,11 @@
   function startContinuousHeartbeat() {
     stopContinuousHeartbeat();
     heartbeatInterval = setInterval(() => {
+      if (sanitizeVoiceRegistry()) {
+        renderSemaphore();
+        broadcast(buildVoiceStatePayload());
+      }
+
       if (connections.size === 0) return;
 
       const activelyPlaying = isActivelyPlaying();

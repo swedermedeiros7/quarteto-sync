@@ -4,6 +4,23 @@
   const HOST_ID = 'quarteto-regente-sync';
   const DRIFT_THRESHOLD_SECONDS = 0.15;
   const RECONNECT_DELAY_MS = 3000;
+  const DEVICE_ID_STORAGE_KEY = 'quarteto_device_id';
+
+  function getOrCreateDeviceId() {
+    try {
+      const existing = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
+      if (existing) return existing;
+      const created = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+        ? crypto.randomUUID()
+        : `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem(DEVICE_ID_STORAGE_KEY, created);
+      return created;
+    } catch (_) {
+      return `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    }
+  }
+
+  const deviceId = getOrCreateDeviceId();
 
   const VOICE_LABELS = {
     tenor1: '1º Tenor',
@@ -52,6 +69,7 @@
   let bestInitialRtt = Infinity;
 
   let occupiedVoices = {};
+  let occupiedDevices = {};
   let selectedVoice = null;
 
   let audioContext = null;
@@ -178,7 +196,7 @@
 
   function sendToHost(payload) {
     if (conn && conn.open) {
-      conn.send(payload);
+      conn.send({ ...payload, deviceId });
       return true;
     }
     return false;
@@ -568,9 +586,13 @@
   }
 
   function isVoiceOccupiedByOther(voz) {
-    const occupant = occupiedVoices[voz];
-    if (!occupant) return false;
-    if (typeof occupant === 'string' && myPeerId && occupant === myPeerId) {
+    const occupantPeer = occupiedVoices[voz];
+    const occupantDevice = occupiedDevices[voz];
+    if (!occupantPeer && !occupantDevice) return false;
+    if (typeof occupantDevice === 'string' && occupantDevice === deviceId) {
+      return false;
+    }
+    if (typeof occupantPeer === 'string' && myPeerId && occupantPeer === myPeerId) {
       return false;
     }
     return true;
@@ -635,11 +657,12 @@
       voiceTransitionTimer = null;
     }
 
+    stopPlayback(true);
+
     if (notifyHost && selectedVoice) {
-      sendToHost({ acao: 'LIBERAR_VOZ' });
+      sendToHost({ acao: 'SAIR_VOZ', voz: selectedVoice, deviceId });
     }
 
-    stopPlayback(true);
     pendingLateJoin = null;
     setDirectorMute(false);
     selectedVoice = null;
@@ -697,6 +720,7 @@
       acao === 'SYNC_STATE'
     ) {
       occupiedVoices = normalizeOccupiedVoices(rawVoices || {});
+      occupiedDevices = normalizeOccupiedVoices(msg.vozesDispositivos || {});
       renderVoiceCards();
     }
 
@@ -807,6 +831,12 @@
       }
 
       case 'HEARTBEAT': {
+        sendToHost({
+          acao: 'HEARTBEAT_ACK',
+          deviceId,
+          voz: selectedVoice || null,
+        });
+
         const hostPlaying = typeof msg.isPlaying === 'boolean'
           ? msg.isPlaying
           : msg.tocando !== false;
@@ -976,7 +1006,7 @@
 
   window.addEventListener('pagehide', () => {
     if (selectedVoice) {
-      sendToHost({ acao: 'LIBERAR_VOZ' });
+      sendToHost({ acao: 'SAIR_VOZ', voz: selectedVoice, deviceId });
     }
   });
 
