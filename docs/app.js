@@ -2,7 +2,7 @@
   'use strict';
 
   const HOST_ID = 'quarteto-regente-sync';
-  const DRIFT_THRESHOLD_SECONDS = 0.15;
+  const DRIFT_THRESHOLD_SECONDS = 0.06;
   const RECONNECT_DELAY_MS = 3000;
   const DEVICE_ID_STORAGE_KEY = 'quarteto_device_id';
 
@@ -65,8 +65,10 @@
   let reconnectTimer = null;
   let voiceTransitionTimer = null;
 
-  let clockOffset = 0;
+  let clockOffsetMs = 0;
+  let hasClockSync = false;
   let bestInitialRtt = Infinity;
+  let lastProcessedCommandSeq = 0;
 
   let occupiedVoices = {};
   let occupiedDevices = {};
@@ -143,7 +145,35 @@
   }
 
   function getSyncedNow() {
-    return Date.now() + clockOffset;
+    return Date.now() + clockOffsetMs;
+  }
+
+  function updateClockOffsetSample(sampleOffset, rtt, preferLowRtt = false) {
+    if (!Number.isFinite(sampleOffset) || !Number.isFinite(rtt) || rtt < 0 || rtt > 1500) {
+      return;
+    }
+    if (preferLowRtt) {
+      if (rtt <= bestInitialRtt) {
+        bestInitialRtt = rtt;
+        clockOffsetMs = hasClockSync ? (clockOffsetMs * 0.5) + (sampleOffset * 0.5) : sampleOffset;
+        hasClockSync = true;
+      }
+      return;
+    }
+    clockOffsetMs = hasClockSync
+      ? (clockOffsetMs * 0.75) + (sampleOffset * 0.25)
+      : sampleOffset;
+    hasClockSync = true;
+  }
+
+  function shouldProcessCommand(msg) {
+    if (typeof msg.commandSeq === 'number') {
+      if (msg.commandSeq <= lastProcessedCommandSeq) {
+        return false;
+      }
+      lastProcessedCommandSeq = msg.commandSeq;
+    }
+    return true;
   }
 
   function setConnectionState(state, text) {
@@ -221,11 +251,7 @@
     const now = Date.now();
     const rtt = now - msg.t0;
     const offset = msg.serverTime - ((now + msg.t0) / 2);
-
-    if (rtt <= bestInitialRtt) {
-      bestInitialRtt = rtt;
-      clockOffset = offset;
-    }
+    updateClockOffsetSample(offset, rtt, true);
   }
 
   // =========================================================
@@ -344,6 +370,10 @@
     if (resetPending) {
       pendingCountdown = null;
     }
+  }
+
+  function stopLocalAudio(preserveOffset = true) {
+    stopPlayback(true, preserveOffset);
   }
 
   function startBufferAtContextTime(startCtxTime, audioOffsetSec) {
@@ -771,6 +801,7 @@
         break;
 
       case 'START_COUNTDOWN': {
+        if (!shouldProcessCommand(msg)) break;
         pendingLateJoin = null;
         const offsetSegundos = typeof msg.offsetSegundos === 'number'
           ? msg.offsetSegundos
@@ -784,6 +815,7 @@
       }
 
       case 'JUMP_NOW': {
+        if (!shouldProcessCommand(msg)) break;
         pendingLateJoin = null;
         const offsetSegundos = typeof msg.offsetSegundos === 'number'
           ? msg.offsetSegundos
@@ -796,6 +828,7 @@
 
       case 'PAUSE':
       case 'STOP': {
+        if (!shouldProcessCommand(msg)) break;
         pendingLateJoin = null;
         latestHostPlayback = { isPlaying: false, currentOffset: 0, serverTimestamp: Date.now() };
         if (lobbyLiveBadge) lobbyLiveBadge.hidden = true;
@@ -803,7 +836,7 @@
         pausedOffset = typeof msg.tempoAtual === 'number'
           ? Math.max(0, msg.tempoAtual)
           : tempoAtualLocal;
-        stopPlayback(true, true);
+        stopLocalAudio(true);
         updateTimeDisplay(pausedOffset);
         setPlaybackStatus(
           pausedOffset > 0
@@ -815,11 +848,12 @@
       }
 
       case 'SEEK': {
+        if (!shouldProcessCommand(msg)) break;
         pendingLateJoin = null;
         latestHostPlayback = { isPlaying: false, currentOffset: 0, serverTimestamp: Date.now() };
         if (lobbyLiveBadge) lobbyLiveBadge.hidden = true;
         pausedOffset = typeof msg.tempoAtual === 'number' ? Math.max(0, msg.tempoAtual) : 0;
-        stopPlayback(true, true);
+        stopLocalAudio(true);
         updateTimeDisplay(pausedOffset);
         setPlaybackStatus(
           pausedOffset === 0
@@ -831,28 +865,67 @@
       }
 
       case 'HEARTBEAT': {
+        const clientNow = Date.now();
+
+        // Calibração NTP (4 timestamps) se o servidor devolveu os tempos da amostra anterior
+        if (
+          typeof msg.echoClientSentAt === 'number' &&
+          typeof msg.echoServerReceivedAt === 'number' &&
+          typeof msg.serverTimestamp === 'number'
+        ) {
+          const t1 = msg.echoClientSentAt;
+          const t2 = msg.echoServerReceivedAt;
+          const t3 = msg.serverTimestamp;
+          const t4 = clientNow;
+          const rtt = (t4 - t1) - (t3 - t2);
+          const sampleOffset = ((t2 - t1) + (t3 - t4)) / 2;
+          updateClockOffsetSample(sampleOffset, rtt, false);
+        } else if (typeof msg.serverTimestamp === 'number' && !hasClockSync) {
+          clockOffsetMs = msg.serverTimestamp - clientNow;
+          hasClockSync = true;
+        }
+
         sendToHost({
           acao: 'HEARTBEAT_ACK',
           deviceId,
           voz: selectedVoice || null,
+          clientSentAt: Date.now(),
         });
 
         const hostPlaying = typeof msg.isPlaying === 'boolean'
           ? msg.isPlaying
           : msg.tocando !== false;
+        const inCountdown = Boolean(msg.inCountdown);
         const rawOffset = typeof msg.currentOffset === 'number'
           ? msg.currentOffset
           : msg.tempoAtual;
         latestHostPlayback = {
           isPlaying: hostPlaying,
           currentOffset: typeof rawOffset === 'number' ? rawOffset : 0,
-          serverTimestamp: typeof msg.serverTimestamp === 'number' ? msg.serverTimestamp : Date.now(),
+          serverTimestamp: typeof msg.serverTimestamp === 'number' ? msg.serverTimestamp : clientNow,
         };
         if (lobbyLiveBadge) {
           lobbyLiveBadge.hidden = !hostPlaying;
         }
 
-        if (hostPlaying && typeof rawOffset === 'number') {
+        // Trava de segurança autoritativa: diretor pausado -> força parada local
+        if (!hostPlaying && !inCountdown) {
+          pendingLateJoin = null;
+          if (isPlaying || countdownRafId !== null || pendingCountdown !== null) {
+            if (typeof msg.commandSeq === 'number' && msg.commandSeq > lastProcessedCommandSeq) {
+              lastProcessedCommandSeq = msg.commandSeq;
+            }
+            pausedOffset = typeof rawOffset === 'number' ? Math.max(0, rawOffset) : 0;
+            stopLocalAudio(true);
+            updateTimeDisplay(pausedOffset);
+            setPlaybackStatus(
+              pausedOffset > 0
+                ? `Pausado em ${formatTime(pausedOffset)} — aguardando...`
+                : 'Pausado pelo diretor — aguardando...',
+              'paused'
+            );
+          }
+        } else if (hostPlaying && typeof rawOffset === 'number') {
           const compensatedPos = typeof msg.serverTimestamp === 'number'
             ? computeCompensatedOffset(rawOffset, msg.serverTimestamp)
             : rawOffset;
@@ -923,6 +996,8 @@
       }
 
       setConnectionState('connected', 'Conectado ao diretor');
+      lastProcessedCommandSeq = 0;
+      hasClockSync = false;
       startClockSyncBurst();
 
       if (selectedVoice) {

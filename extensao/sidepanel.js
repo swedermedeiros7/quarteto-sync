@@ -5,7 +5,7 @@
   const DEFAULT_REPO = 'swedermedeiros7/quarteto-sync';
   const WORKFLOW_FILE = 'converter-audios.yml';
   const COUNTDOWN_MS = 3000;
-  const HEARTBEAT_INTERVAL_MS = 2000;
+  const HEARTBEAT_INTERVAL_MS = 1500;
   const VOICE_STALE_TIMEOUT_MS = 7000;
   const WORKFLOW_POLL_MS = 5000;
   const VOICES = ['tenor1', 'tenor2', 'baritono', 'baixo'];
@@ -84,6 +84,9 @@
 
   let peer = null;
   const connections = new Map();
+  const peerClockMeta = new Map();
+  let commandSeq = 0;
+  let redundantCommandTimer = null;
   const vozesConectadas = {
     tenor1: null,
     tenor2: null,
@@ -247,6 +250,26 @@
     }
   }
 
+  function broadcastCommand(payload) {
+    if (redundantCommandTimer !== null) {
+      clearTimeout(redundantCommandTimer);
+      redundantCommandTimer = null;
+    }
+
+    commandSeq += 1;
+    const packet = {
+      ...payload,
+      commandSeq,
+      serverTimestamp: Date.now(),
+    };
+
+    broadcast(packet);
+    redundantCommandTimer = setTimeout(() => {
+      redundantCommandTimer = null;
+      broadcast(packet);
+    }, 80);
+  }
+
   function getVoiceOfPeer(peerId) {
     for (const voz of VOICES) {
       const entry = vozesConectadas[voz];
@@ -345,6 +368,12 @@
   function isActivelyPlaying() {
     return Boolean(
       isPlaying && audioContext && playbackBuffer && audioContext.currentTime >= scheduledStartCtxTime
+    );
+  }
+
+  function isCountdownPending() {
+    return Boolean(
+      isPlaying && audioContext && playbackBuffer && audioContext.currentTime < scheduledStartCtxTime
     );
   }
 
@@ -542,6 +571,13 @@
       }
 
       case 'HEARTBEAT_ACK': {
+        if (typeof msg.clientSentAt === 'number') {
+          peerClockMeta.set(conn.peer, {
+            clientSentAt: msg.clientSentAt,
+            serverReceivedAt: Date.now(),
+          });
+        }
+
         const ackVoz = msg.voz;
         let stateChanged = false;
 
@@ -599,6 +635,7 @@
     if (connections.get(conn.peer) === conn) {
       connections.delete(conn.peer);
     }
+    peerClockMeta.delete(conn.peer);
     const released = releaseVoicesByIdentity({ peerId: conn.peer });
     const sanitized = sanitizeVoiceRegistry();
     renderSemaphore();
@@ -621,6 +658,7 @@
     }
 
     connections.clear();
+    peerClockMeta.clear();
     for (const voz of VOICES) {
       vozesConectadas[voz] = null;
     }
@@ -716,18 +754,37 @@
       if (connections.size === 0) return;
 
       const activelyPlaying = isActivelyPlaying();
+      const countdownPending = isCountdownPending();
       const currentOffset = getCurrentPlaybackPosition();
+      const now = Date.now();
 
-      broadcast({
+      const basePayload = {
         acao: 'HEARTBEAT',
         tocando: activelyPlaying,
         isPlaying: activelyPlaying,
+        inCountdown: countdownPending,
         tempoAtual: currentOffset,
         currentOffset,
-        serverTimestamp: Date.now(),
+        serverTimestamp: now,
         musicaAtualId: selectedSong ? selectedSong.id : null,
         musicaAtualTitulo: selectedSong ? selectedSong.titulo : null,
-      });
+        commandSeq,
+      };
+
+      for (const [peerId, conn] of connections.entries()) {
+        if (!conn || !conn.open) continue;
+        const clockMeta = peerClockMeta.get(peerId);
+        if (clockMeta) {
+          peerClockMeta.delete(peerId);
+          conn.send({
+            ...basePayload,
+            echoClientSentAt: clockMeta.clientSentAt,
+            echoServerReceivedAt: clockMeta.serverReceivedAt,
+          });
+        } else {
+          conn.send(basePayload);
+        }
+      }
     }, HEARTBEAT_INTERVAL_MS);
   }
 
@@ -874,7 +931,7 @@
     tempoAtualSegundos = offsetSegundos;
 
     const targetTimestamp = Date.now() + COUNTDOWN_MS;
-    broadcast({ acao: 'START_COUNTDOWN', targetTimestamp, offsetSegundos });
+    broadcastCommand({ acao: 'START_COUNTDOWN', targetTimestamp, offsetSegundos });
 
     const delaySeconds = Math.max(0, (targetTimestamp - Date.now()) / 1000);
     const startCtxTime = audioContext.currentTime + delaySeconds;
@@ -922,7 +979,7 @@
     tempoAtualSegundos = offsetSegundos;
 
     const targetTimestamp = Date.now() + leadMs;
-    broadcast({ acao: 'JUMP_NOW', targetTimestamp, offsetSegundos });
+    broadcastCommand({ acao: 'JUMP_NOW', targetTimestamp, offsetSegundos });
 
     const delaySeconds = Math.max(0, (targetTimestamp - Date.now()) / 1000);
     const startCtxTime = audioContext.currentTime + delaySeconds;
@@ -953,14 +1010,14 @@
     const offset = getCurrentPlaybackPosition();
     tempoAtualSegundos = offset;
     stopLocalPlayback(true);
-    broadcast({ acao: 'PAUSE', tempoAtual: offset });
+    broadcastCommand({ acao: 'PAUSE', tempoAtual: offset });
     setPlaybackStatus(`Pausado em ${formatTime(offset)}.`, '');
   }
 
   function resetPlaybackToStart() {
     tempoAtualSegundos = 0;
     stopLocalPlayback(false);
-    broadcast({ acao: 'SEEK', tempoAtual: 0 });
+    broadcastCommand({ acao: 'SEEK', tempoAtual: 0 });
     setPlaybackStatus('Zerado no início (00:00).', 'ready');
   }
 
@@ -1980,7 +2037,7 @@
       jumpSyncedPlayback(novoTempo, 250);
     } else {
       updateTransportUI();
-      broadcast({ acao: 'SEEK', tempoAtual: novoTempo });
+      broadcastCommand({ acao: 'SEEK', tempoAtual: novoTempo });
       setPlaybackStatus(`Posicionado em ${formatted}.`, 'ready');
     }
   });
@@ -2021,6 +2078,10 @@
   window.addEventListener('pagehide', () => {
     stopWorkflowPolling();
     stopContinuousHeartbeat();
+    if (redundantCommandTimer !== null) {
+      clearTimeout(redundantCommandTimer);
+      redundantCommandTimer = null;
+    }
     stopLocalPlayback();
     if (peer) {
       try {
