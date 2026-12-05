@@ -65,6 +65,7 @@ jobs:
 
       - name: Baixar e converter áudios
         env:
+          COOKIES_CONTENT: ${{ secrets.YOUTUBE_COOKIES }}
           URL_PLAYBACK: ${{ inputs.url_playback }}
           URL_TENOR1: ${{ inputs.url_tenor1 }}
           URL_TENOR2: ${{ inputs.url_tenor2 }}
@@ -73,39 +74,26 @@ jobs:
         run: |
           mkdir -p docs/audios
 
+          if [ -z "$COOKIES_CONTENT" ]; then
+            echo "Erro: secret YOUTUBE_COOKIES não está configurado ou está vazio." >&2
+            exit 1
+          fi
+
+          printf '%s\n' "$COOKIES_CONTENT" > /tmp/cookies.txt
+          chmod 600 /tmp/cookies.txt
+          trap 'rm -f /tmp/cookies.txt' EXIT
+
           baixar_audio() {
             local voz="$1"
             local url="$2"
             local destino="docs/audios/${MUSICA_ID}_${voz}.mp3"
 
-            if yt-dlp --no-playlist \
-              --extractor-args "youtube:player_client=tv_embedded,android_vr,web_safari" \
+            yt-dlp --no-playlist \
+              --cookies /tmp/cookies.txt \
               -x --audio-format mp3 --audio-quality 64K \
               --postprocessor-args "ffmpeg:-ac 1" \
               -o "docs/audios/${MUSICA_ID}_${voz}.%(ext)s" \
-              "$url"; then
-              echo "yt-dlp concluiu download de ${voz}."
-            else
-              echo "yt-dlp falhou para ${voz}; tentando fallback via API do Cobalt..."
-              local payload
-              payload=$(jq -n --arg url "$url" '{url: $url, downloadMode: "audio", audioFormat: "mp3", audioBitrate: "64"}')
-              local cobalt_resp
-              cobalt_resp=$(curl -fsSL -X POST "https://api.cobalt.tools/" \
-                -H "Accept: application/json" \
-                -H "Content-Type: application/json" \
-                -d "$payload")
-              local cobalt_url
-              cobalt_url=$(printf '%s' "$cobalt_resp" | jq -r '.url // empty')
-
-              if [ -z "$cobalt_url" ]; then
-                echo "Erro no fallback Cobalt para ${voz}: $cobalt_resp" >&2
-                exit 1
-              fi
-
-              curl -fsSL "$cobalt_url" -o temp_audio
-              ffmpeg -y -i temp_audio -ac 1 -b:a 64k "$destino"
-              rm -f temp_audio
-            fi
+              "$url"
 
             if [ ! -s "$destino" ]; then
               echo "Erro: arquivo ${destino} não foi gerado." >&2
