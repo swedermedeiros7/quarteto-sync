@@ -85,9 +85,14 @@
             <button type="button" id="btn-play" class="btn-play" disabled>
               ▶ LIBERAR SOM (3, 2, 1)
             </button>
-            <button type="button" id="btn-pause" class="btn-pause" disabled>
-              ⏸ PAUSAR TODOS
-            </button>
+            <div class="transport-secondary-row">
+              <button type="button" id="btn-pause" class="btn-pause" disabled>
+                ⏸ PAUSAR TODOS
+              </button>
+              <button type="button" id="btn-reset" class="btn-reset" disabled>
+                ⏮ ZERAR / INÍCIO
+              </button>
+            </div>
           </div>
 
           <label class="pc-volume-row" for="pc-volume-slider">
@@ -95,6 +100,42 @@
             <input type="range" id="pc-volume-slider" min="0" max="1" step="0.01" value="1">
             <span id="pc-volume-value" class="pc-volume-value">100%</span>
           </label>
+        </div>
+
+        <div id="markers-section" class="section-block markers-card">
+          <div class="section-header-row">
+            <h2>Trechos / Marcadores</h2>
+            <span id="markers-status" class="muted-tag"></span>
+          </div>
+
+          <div id="markers-list" class="markers-list">
+            <p class="markers-empty">Selecione uma música para usar marcadores.</p>
+          </div>
+
+          <form id="form-marker" class="marker-form">
+            <input
+              type="text"
+              id="input-marker-name"
+              placeholder="Nome do trecho (ex: Refrão)"
+              disabled
+              required
+            >
+            <div class="marker-time-row">
+              <input
+                type="text"
+                id="input-marker-time"
+                placeholder="MM:SS"
+                disabled
+                required
+              >
+              <button type="button" id="btn-capture-time" class="btn-small" disabled>
+                📍 Capturar Tempo Atual
+              </button>
+            </div>
+            <button type="submit" id="btn-save-marker" class="btn-save-marker" disabled>
+              💾 Salvar Trecho
+            </button>
+          </form>
         </div>
 
         <div class="section-block repertorio-block">

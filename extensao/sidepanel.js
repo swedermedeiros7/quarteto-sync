@@ -28,8 +28,16 @@
   const playbackStatusEl = document.getElementById('playback-status');
   const btnPlay = document.getElementById('btn-play');
   const btnPause = document.getElementById('btn-pause');
+  const btnReset = document.getElementById('btn-reset');
   const pcVolumeSlider = document.getElementById('pc-volume-slider');
   const pcVolumeValueEl = document.getElementById('pc-volume-value');
+  const markersStatusEl = document.getElementById('markers-status');
+  const markersListEl = document.getElementById('markers-list');
+  const formMarker = document.getElementById('form-marker');
+  const inputMarkerName = document.getElementById('input-marker-name');
+  const inputMarkerTime = document.getElementById('input-marker-time');
+  const btnCaptureTime = document.getElementById('btn-capture-time');
+  const btnSaveMarker = document.getElementById('btn-save-marker');
   const btnRefreshSongs = document.getElementById('btn-refresh-songs');
   const songsStatusEl = document.getElementById('songs-status');
   const songsListEl = document.getElementById('songs-list');
@@ -85,12 +93,17 @@
   let currentVolume = 1;
 
   let isPlaying = false;
+  let tempoAtualSegundos = 0;
   let scheduledStartCtxTime = 0;
   let playbackStartCtxTime = 0;
   let heartbeatInterval = null;
   let timerRafId = null;
   let countdownRafId = null;
   let lastCountdownDigit = null;
+
+  let lastCapturedFormatted = '';
+  let lastCapturedSeconds = null;
+  let isSavingMarkers = false;
 
   let urlLookupDebounce = null;
   let lastLookedUpUrl = '';
@@ -431,30 +444,52 @@
     } catch (_) {}
   }
 
-  function stopLocalPlayback() {
+  function getCurrentPlaybackPosition() {
+    if (!playbackBuffer) return 0;
+    if (!isPlaying || !audioContext || audioContext.currentTime < scheduledStartCtxTime) {
+      return Math.min(playbackBuffer.duration, Math.max(0, tempoAtualSegundos));
+    }
+    return Math.min(
+      playbackBuffer.duration,
+      Math.max(0, audioContext.currentTime - playbackStartCtxTime)
+    );
+  }
+
+  function updateTransportUI() {
+    const duration = playbackBuffer ? playbackBuffer.duration : 0;
+    const pos = playbackBuffer ? getCurrentPlaybackPosition() : 0;
+    playbackTimerEl.textContent = `${formatTime(pos)} / ${formatTime(duration)}`;
+
+    btnPlay.textContent = !isPlaying && tempoAtualSegundos > 0
+      ? '▶ CONTINUAR (3, 2, 1)'
+      : '▶ LIBERAR SOM (3, 2, 1)';
+
+    btnPlay.disabled = !playbackBuffer;
+    btnPause.disabled = !playbackBuffer || !isPlaying;
+    btnReset.disabled = !playbackBuffer || (!isPlaying && tempoAtualSegundos <= 0);
+  }
+
+  function stopLocalPlayback(preserveOffset = false) {
     cancelTimersAndOverlay();
     stopLocalSource();
     isPlaying = false;
     scheduledStartCtxTime = 0;
     playbackStartCtxTime = 0;
-    btnPause.disabled = true;
-    if (playbackBuffer) {
-      btnPlay.disabled = false;
-      playbackTimerEl.textContent = `00:00 / ${formatTime(playbackBuffer.duration)}`;
-    } else {
-      playbackTimerEl.textContent = '00:00 / 00:00';
+    if (!preserveOffset) {
+      tempoAtualSegundos = 0;
     }
+    updateTransportUI();
   }
 
   function updatePlaybackTimerLoop() {
     if (!isPlaying || !audioContext || !playbackBuffer) return;
 
     if (audioContext.currentTime >= scheduledStartCtxTime) {
-      const elapsed = Math.min(
+      tempoAtualSegundos = Math.min(
         playbackBuffer.duration,
         Math.max(0, audioContext.currentTime - playbackStartCtxTime)
       );
-      playbackTimerEl.textContent = `${formatTime(elapsed)} / ${formatTime(playbackBuffer.duration)}`;
+      playbackTimerEl.textContent = `${formatTime(tempoAtualSegundos)} / ${formatTime(playbackBuffer.duration)}`;
     }
 
     timerRafId = requestAnimationFrame(updatePlaybackTimerLoop);
@@ -484,13 +519,23 @@
     countdownRafId = requestAnimationFrame(() => renderCountdownLoop(targetTimestamp));
   }
 
-  function startSyncedPlayback() {
+  function startSyncedPlayback(customOffset = null) {
     if (!playbackBuffer) return;
     ensureAudioContext();
-    stopLocalPlayback();
+
+    if (typeof customOffset === 'number' && Number.isFinite(customOffset)) {
+      tempoAtualSegundos = Math.min(playbackBuffer.duration, Math.max(0, customOffset));
+    }
+    if (tempoAtualSegundos >= playbackBuffer.duration - 0.1) {
+      tempoAtualSegundos = 0;
+    }
+
+    const offsetSegundos = tempoAtualSegundos;
+    stopLocalPlayback(true);
+    tempoAtualSegundos = offsetSegundos;
 
     const targetTimestamp = Date.now() + COUNTDOWN_MS;
-    broadcast({ acao: 'START_COUNTDOWN', targetTimestamp });
+    broadcast({ acao: 'START_COUNTDOWN', targetTimestamp, offsetSegundos });
 
     const delaySeconds = Math.max(0, (targetTimestamp - Date.now()) / 1000);
     const startCtxTime = audioContext.currentTime + delaySeconds;
@@ -501,19 +546,24 @@
 
     currentSource = source;
     scheduledStartCtxTime = startCtxTime;
-    playbackStartCtxTime = startCtxTime;
+    playbackStartCtxTime = startCtxTime - offsetSegundos;
     isPlaying = true;
-    btnPause.disabled = false;
+    updateTransportUI();
 
     source.onended = () => {
       if (currentSource === source) {
-        stopLocalPlayback();
+        stopLocalPlayback(false);
         setPlaybackStatus('Música finalizada.', 'ready');
       }
     };
 
-    source.start(startCtxTime, 0);
-    setPlaybackStatus('Contagem regressiva 3, 2, 1...', 'ready');
+    source.start(startCtxTime, offsetSegundos);
+    setPlaybackStatus(
+      offsetSegundos > 0
+        ? `Contagem regressiva a partir de ${formatTime(offsetSegundos)}...`
+        : 'Contagem regressiva 3, 2, 1...',
+      'ready'
+    );
     renderCountdownLoop(targetTimestamp);
     updatePlaybackTimerLoop();
 
@@ -527,18 +577,294 @@
   }
 
   function pauseAllPlayback() {
-    broadcast({ acao: 'PAUSE' });
-    stopLocalPlayback();
-    setPlaybackStatus('Pausado para todos.', '');
+    const offset = getCurrentPlaybackPosition();
+    tempoAtualSegundos = offset;
+    stopLocalPlayback(true);
+    broadcast({ acao: 'PAUSE', tempoAtual: offset });
+    setPlaybackStatus(`Pausado em ${formatTime(offset)}.`, '');
+  }
+
+  function resetPlaybackToStart() {
+    tempoAtualSegundos = 0;
+    stopLocalPlayback(false);
+    broadcast({ acao: 'SEEK', tempoAtual: 0 });
+    setPlaybackStatus('Zerado no início (00:00).', 'ready');
+  }
+
+  // =========================================================
+  // TRECHOS / MARCADORES NA NUVEM (GITHUB CONTENTS API)
+  // =========================================================
+  function utf8ToBase64(text) {
+    const bytes = new TextEncoder().encode(text);
+    let binary = '';
+    for (const byte of bytes) {
+      binary += String.fromCharCode(byte);
+    }
+    return btoa(binary);
+  }
+
+  function base64ToUtf8(base64Str) {
+    const clean = (base64Str || '').replace(/\s+/g, '');
+    const binary = atob(clean);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new TextDecoder().decode(bytes);
+  }
+
+  function parseTimeToSeconds(rawValue) {
+    const text = String(rawValue || '').trim().replace(',', '.');
+    if (!text) return null;
+
+    if (text.includes(':')) {
+      const parts = text.split(':').map((part) => part.trim());
+      if (parts.some((p) => p === '' || Number.isNaN(Number(p)) || Number(p) < 0)) {
+        return null;
+      }
+      if (parts.length === 2) {
+        return (Number(parts[0]) * 60) + Number(parts[1]);
+      }
+      if (parts.length === 3) {
+        return (Number(parts[0]) * 3600) + (Number(parts[1]) * 60) + Number(parts[2]);
+      }
+      return null;
+    }
+
+    const numeric = Number(text);
+    return Number.isFinite(numeric) && numeric >= 0 ? numeric : null;
+  }
+
+  function setMarkersStatus(text, state = '') {
+    markersStatusEl.textContent = text;
+    markersStatusEl.className = 'muted-tag';
+    if (state) {
+      markersStatusEl.classList.add(state);
+    }
+  }
+
+  function setMarkerFormEnabled(enabled) {
+    inputMarkerName.disabled = !enabled;
+    inputMarkerTime.disabled = !enabled;
+    btnCaptureTime.disabled = !enabled;
+    btnSaveMarker.disabled = !enabled;
+  }
+
+  function renderMarkers() {
+    markersListEl.innerHTML = '';
+
+    if (!selectedSong) {
+      setMarkerFormEnabled(false);
+      const emptyEl = document.createElement('p');
+      emptyEl.className = 'markers-empty';
+      emptyEl.textContent = 'Selecione uma música para usar marcadores.';
+      markersListEl.appendChild(emptyEl);
+      return;
+    }
+
+    setMarkerFormEnabled(!isSavingMarkers);
+
+    const trechos = Array.isArray(selectedSong.trechos)
+      ? [...selectedSong.trechos].sort((a, b) => Number(a.tempo) - Number(b.tempo))
+      : [];
+
+    if (!trechos.length) {
+      const emptyEl = document.createElement('p');
+      emptyEl.className = 'markers-empty';
+      emptyEl.textContent = 'Nenhum trecho salvo para esta música ainda.';
+      markersListEl.appendChild(emptyEl);
+      return;
+    }
+
+    trechos.forEach((trecho, index) => {
+      const chip = document.createElement('div');
+      chip.className = 'marker-chip';
+
+      const playBtn = document.createElement('button');
+      playBtn.type = 'button';
+      playBtn.className = 'marker-play-btn';
+      playBtn.disabled = !playbackBuffer || isSavingMarkers;
+      playBtn.textContent = `🎯 ${trecho.nome} (${formatTime(trecho.tempo)})`;
+      playBtn.title = `Tocar a partir de ${formatTime(trecho.tempo)}`;
+      playBtn.addEventListener('click', () => {
+        startSyncedPlayback(Number(trecho.tempo));
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'marker-delete-btn';
+      delBtn.disabled = isSavingMarkers;
+      delBtn.textContent = '×';
+      delBtn.title = `Excluir trecho ${trecho.nome}`;
+      delBtn.setAttribute('aria-label', `Excluir trecho ${trecho.nome}`);
+      delBtn.addEventListener('click', () => {
+        const nextTrechos = trechos.filter((_, i) => i !== index);
+        saveSongTrechosToGitHub(
+          selectedSong.id,
+          nextTrechos,
+          `chore: remove trecho ${trecho.nome}`
+        );
+      });
+
+      chip.appendChild(playBtn);
+      chip.appendChild(delBtn);
+      markersListEl.appendChild(chip);
+    });
+  }
+
+  async function saveSongTrechosToGitHub(songId, nextTrechos, commitMessage) {
+    const parsedRepo = parseRepo(config.githubRepo);
+    if (!config.githubToken || !parsedRepo) {
+      setMarkersStatus('Configure o Token no menu Configurações.', 'error');
+      switchTab('config');
+      return false;
+    }
+
+    isSavingMarkers = true;
+    renderMarkers();
+    setMarkersStatus('Salvando na nuvem...', '');
+
+    const apiUrl = `https://api.github.com/repos/${parsedRepo.full}/contents/docs/repertorio.json`;
+    const headers = {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${config.githubToken}`,
+    };
+
+    try {
+      const getRes = await fetch(apiUrl, { headers, cache: 'no-store' });
+      if (!getRes.ok) {
+        const errText = await getRes.text();
+        throw new Error(`GET ${getRes.status}: ${errText}`);
+      }
+
+      const fileData = await getRes.json();
+      const decodedJson = base64ToUtf8(fileData.content);
+      const remoteList = JSON.parse(decodedJson);
+
+      if (!Array.isArray(remoteList)) {
+        throw new Error('repertorio.json inválido no repositório.');
+      }
+
+      const targetIndex = remoteList.findIndex((item) => item.id === songId);
+      if (targetIndex === -1) {
+        throw new Error('Música não encontrada no repertório remoto.');
+      }
+
+      const sortedTrechos = [...nextTrechos].sort((a, b) => Number(a.tempo) - Number(b.tempo));
+      remoteList[targetIndex] = {
+        ...remoteList[targetIndex],
+        trechos: sortedTrechos,
+      };
+
+      const updatedContent = `${JSON.stringify(remoteList, null, 2)}\n`;
+      const putRes = await fetch(apiUrl, {
+        method: 'PUT',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          message: commitMessage,
+          content: utf8ToBase64(updatedContent),
+          sha: fileData.sha,
+        }),
+      });
+
+      if (!putRes.ok) {
+        const errText = await putRes.text();
+        throw new Error(`PUT ${putRes.status}: ${errText}`);
+      }
+
+      repertorio = remoteList;
+      if (selectedSong && selectedSong.id === songId) {
+        selectedSong = remoteList[targetIndex];
+      }
+
+      isSavingMarkers = false;
+      renderSongsList();
+      renderMarkers();
+      setMarkersStatus('Salvo na nuvem!', 'ok');
+      setTimeout(() => {
+        if (markersStatusEl.textContent === 'Salvo na nuvem!') {
+          setMarkersStatus('');
+        }
+      }, 3000);
+      return true;
+    } catch (err) {
+      console.error('Erro ao salvar trechos no GitHub:', err);
+      isSavingMarkers = false;
+      renderMarkers();
+      setMarkersStatus('Erro ao salvar no GitHub.', 'error');
+      return false;
+    }
+  }
+
+  function handleCaptureMarkerTime() {
+    if (!playbackBuffer) {
+      setMarkersStatus('Aguarde o áudio carregar.', 'error');
+      return;
+    }
+    const pos = getCurrentPlaybackPosition();
+    const formatted = formatTime(pos);
+    lastCapturedFormatted = formatted;
+    lastCapturedSeconds = Number(pos.toFixed(1));
+    inputMarkerTime.value = formatted;
+    setMarkersStatus(`Tempo capturado (${formatted}).`, '');
+  }
+
+  async function handleMarkerSubmit(event) {
+    event.preventDefault();
+    if (!selectedSong || isSavingMarkers) return;
+
+    const nome = inputMarkerName.value.trim();
+    const rawTime = inputMarkerTime.value.trim();
+
+    if (!nome) {
+      setMarkersStatus('Informe o nome do trecho.', 'error');
+      return;
+    }
+
+    let tempo = null;
+    if (lastCapturedSeconds !== null && rawTime === lastCapturedFormatted) {
+      tempo = lastCapturedSeconds;
+    } else {
+      tempo = parseTimeToSeconds(rawTime);
+    }
+
+    if (tempo === null) {
+      setMarkersStatus('Tempo inválido. Use MM:SS.', 'error');
+      return;
+    }
+
+    if (playbackBuffer && tempo >= playbackBuffer.duration) {
+      setMarkersStatus('Tempo maior que a duração da música.', 'error');
+      return;
+    }
+
+    const existing = Array.isArray(selectedSong.trechos) ? selectedSong.trechos : [];
+    const nextTrechos = [...existing, { nome, tempo: Number(tempo.toFixed(1)) }];
+    const saved = await saveSongTrechosToGitHub(
+      selectedSong.id,
+      nextTrechos,
+      `chore: adiciona trecho ${nome}`
+    );
+
+    if (saved) {
+      inputMarkerName.value = '';
+      inputMarkerTime.value = '';
+      lastCapturedFormatted = '';
+      lastCapturedSeconds = null;
+    }
   }
 
   async function selectSong(musica) {
     const token = ++loadToken;
-    stopLocalPlayback();
+    tempoAtualSegundos = 0;
+    stopLocalPlayback(false);
     playbackBuffer = null;
     selectedSong = musica;
-    btnPlay.disabled = true;
-    btnPause.disabled = true;
+    updateTransportUI();
+    renderMarkers();
 
     currentSongNameEl.textContent = musica.titulo || 'Música sem título';
     renderSongsList();
@@ -566,8 +892,8 @@
       if (token !== loadToken) return;
 
       playbackBuffer = decoded;
-      btnPlay.disabled = false;
-      playbackTimerEl.textContent = `00:00 / ${formatTime(decoded.duration)}`;
+      updateTransportUI();
+      renderMarkers();
       setPlaybackStatus('Playback pronto! Clique em Liberar Som para iniciar.', 'ready');
     } catch (err) {
       if (token !== loadToken) return;
@@ -898,8 +1224,11 @@
   }
 
   btnReconnectHost.addEventListener('click', initHostPeer);
-  btnPlay.addEventListener('click', startSyncedPlayback);
+  btnPlay.addEventListener('click', () => startSyncedPlayback());
   btnPause.addEventListener('click', pauseAllPlayback);
+  btnReset.addEventListener('click', resetPlaybackToStart);
+  btnCaptureTime.addEventListener('click', handleCaptureMarkerTime);
+  formMarker.addEventListener('submit', handleMarkerSubmit);
   btnRefreshSongs.addEventListener('click', fetchRepertorio);
 
   pcVolumeSlider.addEventListener('input', (event) => {
@@ -942,6 +1271,8 @@
 
   async function init() {
     updatePcVolume(pcVolumeSlider.value);
+    updateTransportUI();
+    renderMarkers();
     renderSemaphore();
     await loadConfig();
     initHostPeer();

@@ -24,6 +24,7 @@
   const songTitleEl = document.getElementById('song-title');
   const playbackDotEl = document.getElementById('playback-dot');
   const playbackStatusEl = document.getElementById('playback-status');
+  const playbackTimeEl = document.getElementById('playback-time');
   const volumeSlider = document.getElementById('volume-slider');
   const volumeValueEl = document.getElementById('volume-value');
   const lyricsContainer = document.getElementById('lyrics-container');
@@ -56,11 +57,37 @@
   let pendingCountdown = null;
 
   let isPlaying = false;
+  let pausedOffset = 0;
   let scheduledStartCtxTime = 0;
   let playbackStartCtxTime = 0;
+  let timerRafId = null;
   let countdownRafId = null;
   let lastCountdownDigit = null;
   let wakeLock = null;
+
+  function formatTime(seconds) {
+    const safe = Math.max(0, Math.floor(seconds || 0));
+    const mins = Math.floor(safe / 60);
+    const secs = safe % 60;
+    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+
+  function updateTimeDisplay(seconds) {
+    if (playbackTimeEl) {
+      playbackTimeEl.textContent = formatTime(seconds);
+    }
+  }
+
+  function getLocalPlaybackPosition() {
+    if (!audioBuffer) return pausedOffset;
+    if (!isPlaying || !audioContext || audioContext.currentTime < scheduledStartCtxTime) {
+      return Math.min(audioBuffer.duration, Math.max(0, pausedOffset));
+    }
+    return Math.min(
+      audioBuffer.duration,
+      Math.max(0, audioContext.currentTime - playbackStartCtxTime)
+    );
+  }
 
   function getSyncedNow() {
     return Date.now() + clockOffset;
@@ -177,12 +204,36 @@
     }
   }
 
-  function stopPlayback(resetPending = true) {
+  function cancelTimerLoop() {
+    if (timerRafId !== null) {
+      cancelAnimationFrame(timerRafId);
+      timerRafId = null;
+    }
+  }
+
+  function startTimerLoop() {
+    cancelTimerLoop();
+    const tick = () => {
+      if (!isPlaying || !audioContext || !audioBuffer) return;
+      if (audioContext.currentTime >= scheduledStartCtxTime) {
+        updateTimeDisplay(getLocalPlaybackPosition());
+      }
+      timerRafId = requestAnimationFrame(tick);
+    };
+    timerRafId = requestAnimationFrame(tick);
+  }
+
+  function stopPlayback(resetPending = true, preserveOffset = false) {
     cancelCountdownOverlay();
+    cancelTimerLoop();
     stopSourceNode();
     isPlaying = false;
     scheduledStartCtxTime = 0;
     playbackStartCtxTime = 0;
+    if (!preserveOffset) {
+      pausedOffset = 0;
+      updateTimeDisplay(0);
+    }
     if (resetPending) {
       pendingCountdown = null;
     }
@@ -194,6 +245,8 @@
     const safeOffset = Math.max(0, audioOffsetSec);
     if (safeOffset >= audioBuffer.duration) {
       isPlaying = false;
+      pausedOffset = 0;
+      updateTimeDisplay(0);
       setPlaybackStatus('Música finalizada — aguardando o diretor...', 'ready');
       return;
     }
@@ -205,14 +258,20 @@
     source.connect(gainNode);
 
     currentSource = source;
+    pausedOffset = safeOffset;
     scheduledStartCtxTime = startCtxTime;
     playbackStartCtxTime = startCtxTime - safeOffset;
     isPlaying = true;
+    updateTimeDisplay(safeOffset);
+    startTimerLoop();
 
     source.onended = () => {
       if (currentSource === source) {
         currentSource = null;
         isPlaying = false;
+        pausedOffset = 0;
+        cancelTimerLoop();
+        updateTimeDisplay(0);
         setPlaybackStatus('Música finalizada — aguardando o diretor...', 'ready');
       }
     };
@@ -514,15 +573,47 @@
         loadSong(msg);
         break;
 
-      case 'START_COUNTDOWN':
-        schedulePlaybackAt(msg.targetTimestamp, msg.tempoAtual || msg.offset || 0);
+      case 'START_COUNTDOWN': {
+        const offsetSegundos = typeof msg.offsetSegundos === 'number'
+          ? msg.offsetSegundos
+          : (typeof msg.tempoAtual === 'number'
+            ? msg.tempoAtual
+            : (typeof msg.offset === 'number' ? msg.offset : 0));
+        pausedOffset = Math.max(0, offsetSegundos);
+        updateTimeDisplay(pausedOffset);
+        schedulePlaybackAt(msg.targetTimestamp, pausedOffset);
         break;
+      }
 
       case 'PAUSE':
-      case 'STOP':
-        stopPlayback(true);
-        setPlaybackStatus('Pausado pelo diretor — aguardando...', 'paused');
+      case 'STOP': {
+        const tempoAtualLocal = getLocalPlaybackPosition();
+        pausedOffset = typeof msg.tempoAtual === 'number'
+          ? Math.max(0, msg.tempoAtual)
+          : tempoAtualLocal;
+        stopPlayback(true, true);
+        updateTimeDisplay(pausedOffset);
+        setPlaybackStatus(
+          pausedOffset > 0
+            ? `Pausado em ${formatTime(pausedOffset)} — aguardando...`
+            : 'Pausado pelo diretor — aguardando...',
+          'paused'
+        );
         break;
+      }
+
+      case 'SEEK': {
+        pausedOffset = typeof msg.tempoAtual === 'number' ? Math.max(0, msg.tempoAtual) : 0;
+        stopPlayback(true, true);
+        updateTimeDisplay(pausedOffset);
+        setPlaybackStatus(
+          pausedOffset === 0
+            ? 'No início (00:00) — aguardando o diretor...'
+            : `Posicionado em ${formatTime(pausedOffset)} — aguardando...`,
+          'ready'
+        );
+        break;
+      }
 
       case 'HEARTBEAT':
         handleHeartbeat(msg.tempoAtual);
