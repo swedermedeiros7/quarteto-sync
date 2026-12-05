@@ -45,6 +45,9 @@
   const songsStatusEl = document.getElementById('songs-status');
   const songsListEl = document.getElementById('songs-list');
 
+  const editModeBanner = document.getElementById('edit-mode-banner');
+  const editModeText = document.getElementById('edit-mode-text');
+  const btnCancelEdit = document.getElementById('btn-cancel-edit');
   const formCadastrar = document.getElementById('form-cadastrar');
   const inputUrlPlayback = document.getElementById('input-url-playback');
   const lookupStatusEl = document.getElementById('lookup-status');
@@ -55,6 +58,8 @@
   const inputUrlTenor2 = document.getElementById('input-url-tenor2');
   const inputUrlBaritono = document.getElementById('input-url-baritono');
   const inputUrlBaixo = document.getElementById('input-url-baixo');
+  const forceReconvertRow = document.getElementById('force-reconvert-row');
+  const inputForceReconvert = document.getElementById('input-force-reconvert');
   const btnConvert = document.getElementById('btn-convert');
   const workflowStatusBox = document.getElementById('workflow-status-box');
   const workflowBadge = document.getElementById('workflow-badge');
@@ -114,6 +119,9 @@
   let lastCapturedFormatted = '';
   let lastCapturedSeconds = null;
   let isSavingMarkers = false;
+  let editingSongId = null;
+  let editingOriginalLinks = null;
+  let isDeletingSong = false;
 
   let urlLookupDebounce = null;
   let lastLookedUpUrl = '';
@@ -913,6 +921,82 @@
     });
   }
 
+  async function mutateRepertorioInGitHub(commitMessage, mutatorFn) {
+    const parsedRepo = parseRepo(config.githubRepo);
+    if (!config.githubToken || !parsedRepo) {
+      throw new Error('MISSING_CONFIG');
+    }
+
+    const apiUrl = `https://api.github.com/repos/${parsedRepo.full}/contents/docs/repertorio.json`;
+    const headers = {
+      Accept: 'application/vnd.github+json',
+      Authorization: `Bearer ${config.githubToken}`,
+    };
+
+    const getRes = await fetch(apiUrl, { headers, cache: 'no-store' });
+    if (!getRes.ok) {
+      const errText = await getRes.text();
+      throw new Error(`GET ${getRes.status}: ${errText}`);
+    }
+
+    const fileData = await getRes.json();
+    const decodedJson = base64ToUtf8(fileData.content);
+    const remoteList = JSON.parse(decodedJson);
+
+    if (!Array.isArray(remoteList)) {
+      throw new Error('repertorio.json inválido no repositório.');
+    }
+
+    const nextList = mutatorFn([...remoteList]);
+    const updatedContent = `${JSON.stringify(nextList, null, 2)}\n`;
+
+    const putRes = await fetch(apiUrl, {
+      method: 'PUT',
+      headers: {
+        ...headers,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        message: commitMessage,
+        content: utf8ToBase64(updatedContent),
+        sha: fileData.sha,
+      }),
+    });
+
+    if (!putRes.ok) {
+      const errText = await putRes.text();
+      throw new Error(`PUT ${putRes.status}: ${errText}`);
+    }
+
+    return { nextList, parsedRepo, headers };
+  }
+
+  async function deleteFileInGitHubIfExists(repoFull, headers, filePath, commitMessage) {
+    const cleanPath = String(filePath || '').replace(/^\/+/, '');
+    if (!cleanPath) return;
+
+    const apiUrl = `https://api.github.com/repos/${repoFull}/contents/${cleanPath}`;
+    const getRes = await fetch(apiUrl, { headers, cache: 'no-store' });
+    if (getRes.status === 404 || !getRes.ok) {
+      return;
+    }
+
+    const fileData = await getRes.json();
+    if (!fileData || !fileData.sha) return;
+
+    await fetch(apiUrl, {
+      method: 'DELETE',
+      headers: {
+        ...headers,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        message: commitMessage,
+        sha: fileData.sha,
+      }),
+    });
+  }
+
   async function saveSongTrechosToGitHub(songId, nextTrechos, commitMessage) {
     const parsedRepo = parseRepo(config.githubRepo);
     if (!config.githubToken || !parsedRepo) {
@@ -925,60 +1009,25 @@
     renderMarkers();
     setMarkersStatus('Salvando na nuvem...', '');
 
-    const apiUrl = `https://api.github.com/repos/${parsedRepo.full}/contents/docs/repertorio.json`;
-    const headers = {
-      Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${config.githubToken}`,
-    };
-
     try {
-      const getRes = await fetch(apiUrl, { headers, cache: 'no-store' });
-      if (!getRes.ok) {
-        const errText = await getRes.text();
-        throw new Error(`GET ${getRes.status}: ${errText}`);
-      }
-
-      const fileData = await getRes.json();
-      const decodedJson = base64ToUtf8(fileData.content);
-      const remoteList = JSON.parse(decodedJson);
-
-      if (!Array.isArray(remoteList)) {
-        throw new Error('repertorio.json inválido no repositório.');
-      }
-
-      const targetIndex = remoteList.findIndex((item) => item.id === songId);
-      if (targetIndex === -1) {
-        throw new Error('Música não encontrada no repertório remoto.');
-      }
-
-      const sortedTrechos = [...nextTrechos].sort((a, b) => Number(a.tempo) - Number(b.tempo));
-      remoteList[targetIndex] = {
-        ...remoteList[targetIndex],
-        trechos: sortedTrechos,
-      };
-
-      const updatedContent = `${JSON.stringify(remoteList, null, 2)}\n`;
-      const putRes = await fetch(apiUrl, {
-        method: 'PUT',
-        headers: {
-          ...headers,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          message: commitMessage,
-          content: utf8ToBase64(updatedContent),
-          sha: fileData.sha,
-        }),
+      let updatedIndex = -1;
+      const { nextList } = await mutateRepertorioInGitHub(commitMessage, (remoteList) => {
+        const targetIndex = remoteList.findIndex((item) => item.id === songId);
+        if (targetIndex === -1) {
+          throw new Error('Música não encontrada no repertório remoto.');
+        }
+        updatedIndex = targetIndex;
+        const sortedTrechos = [...nextTrechos].sort((a, b) => Number(a.tempo) - Number(b.tempo));
+        remoteList[targetIndex] = {
+          ...remoteList[targetIndex],
+          trechos: sortedTrechos,
+        };
+        return remoteList;
       });
 
-      if (!putRes.ok) {
-        const errText = await putRes.text();
-        throw new Error(`PUT ${putRes.status}: ${errText}`);
-      }
-
-      repertorio = remoteList;
-      if (selectedSong && selectedSong.id === songId) {
-        selectedSong = remoteList[targetIndex];
+      repertorio = nextList;
+      if (selectedSong && selectedSong.id === songId && updatedIndex !== -1) {
+        selectedSong = nextList[updatedIndex];
       }
 
       isSavingMarkers = false;
@@ -1117,12 +1166,16 @@
     }
 
     for (const musica of repertorio) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'song-item';
-      if (selectedSong && selectedSong.id === musica.id) {
-        btn.classList.add('active');
+      const row = document.createElement('div');
+      row.className = 'song-item';
+      const isSelected = Boolean(selectedSong && selectedSong.id === musica.id);
+      if (isSelected) {
+        row.classList.add('active');
       }
+
+      const selectBtn = document.createElement('button');
+      selectBtn.type = 'button';
+      selectBtn.className = 'song-select-btn';
 
       const titleSpan = document.createElement('span');
       titleSpan.className = 'song-item-title';
@@ -1130,12 +1183,123 @@
 
       const tagSpan = document.createElement('span');
       tagSpan.className = 'song-item-tag';
-      tagSpan.textContent = selectedSong && selectedSong.id === musica.id ? 'Selecionada' : 'Carregar';
+      tagSpan.textContent = isSelected ? 'Selecionada' : 'Carregar';
 
-      btn.appendChild(titleSpan);
-      btn.appendChild(tagSpan);
-      btn.addEventListener('click', () => selectSong(musica));
-      songsListEl.appendChild(btn);
+      selectBtn.appendChild(titleSpan);
+      selectBtn.appendChild(tagSpan);
+      selectBtn.addEventListener('click', () => selectSong(musica));
+
+      const actionsDiv = document.createElement('div');
+      actionsDiv.className = 'song-item-actions';
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'song-action-btn song-edit-btn';
+      editBtn.textContent = '✏️';
+      editBtn.title = 'Editar música e links';
+      editBtn.setAttribute('aria-label', `Editar ${musica.titulo || 'música'}`);
+      editBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        startEditingSong(musica);
+      });
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'song-action-btn song-delete-btn';
+      deleteBtn.textContent = '🗑️';
+      deleteBtn.title = 'Excluir música';
+      deleteBtn.disabled = isDeletingSong;
+      deleteBtn.setAttribute('aria-label', `Excluir ${musica.titulo || 'música'}`);
+      deleteBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        deleteSong(musica);
+      });
+
+      actionsDiv.appendChild(editBtn);
+      actionsDiv.appendChild(deleteBtn);
+
+      row.appendChild(selectBtn);
+      row.appendChild(actionsDiv);
+      songsListEl.appendChild(row);
+    }
+  }
+
+  async function deleteSong(musica) {
+    if (isDeletingSong) return;
+
+    const parsedRepo = parseRepo(config.githubRepo);
+    if (!config.githubToken || !parsedRepo) {
+      songsStatusEl.textContent = 'Configure o GitHub Token na aba Configurações para excluir músicas.';
+      switchTab('config');
+      return;
+    }
+
+    if (!window.confirm('Tem certeza que deseja excluir esta música do repertório?')) {
+      return;
+    }
+
+    isDeletingSong = true;
+    renderSongsList();
+    songsStatusEl.textContent = `Excluindo "${musica.titulo || musica.id}"...`;
+
+    try {
+      const { nextList, headers } = await mutateRepertorioInGitHub(
+        `chore: remove musica ${musica.titulo || musica.id}`,
+        (remoteList) => remoteList.filter((item) => item.id !== musica.id)
+      );
+
+      repertorio = nextList;
+
+      if (selectedSong && selectedSong.id === musica.id) {
+        stopLocalPlayback(false);
+        playbackBuffer = null;
+        selectedSong = null;
+        currentSongNameEl.textContent = 'Nenhuma música selecionada';
+        updateTransportUI();
+        renderMarkers();
+        setPlaybackStatus('Selecione uma música no repertório abaixo.', '');
+        broadcast(buildVoiceStatePayload());
+      }
+
+      if (editingSongId === musica.id) {
+        cancelEditingSong();
+      }
+
+      renderSongsList();
+      songsStatusEl.textContent = 'Removendo áudios MP3 do repositório...';
+
+      const audioPaths = musica.audios
+        ? Object.values(musica.audios).map((rel) => `docs/${String(rel).replace(/^\/+/, '')}`)
+        : [
+            `docs/audios/${musica.id}_playback.mp3`,
+            `docs/audios/${musica.id}_tenor1.mp3`,
+            `docs/audios/${musica.id}_tenor2.mp3`,
+            `docs/audios/${musica.id}_baritono.mp3`,
+            `docs/audios/${musica.id}_baixo.mp3`,
+          ];
+
+      for (const audioPath of audioPaths) {
+        try {
+          await deleteFileInGitHubIfExists(
+            parsedRepo.full,
+            headers,
+            audioPath,
+            `chore: remove audio ${musica.id}`
+          );
+        } catch (audioErr) {
+          console.warn(`Aviso ao remover ${audioPath}:`, audioErr);
+        }
+      }
+
+      songsStatusEl.textContent = repertorio.length === 0
+        ? 'Nenhuma música cadastrada no repertório ainda.'
+        : `${repertorio.length} ${repertorio.length === 1 ? 'música disponível' : 'músicas disponíveis'}.`;
+    } catch (err) {
+      console.error('Erro ao excluir música:', err);
+      songsStatusEl.textContent = `Erro ao excluir música (${err.message}).`;
+    } finally {
+      isDeletingSong = false;
+      renderSongsList();
     }
   }
 
@@ -1330,16 +1494,23 @@
         btnConvert.disabled = false;
 
         if (run.conclusion === 'success') {
+          const wasEditing = Boolean(editingSongId);
           setWorkflowStatus(
             'Concluído',
             'success',
-            'Música convertida e salva no repertório! Atualizando lista...',
+            wasEditing
+              ? 'Música reconvertida e atualizada no repertório! Atualizando lista...'
+              : 'Música convertida e salva no repertório! Atualizando lista...',
             run.html_url
           );
-          formCadastrar.reset();
-          lastLookedUpUrl = '';
-          lookupStatusEl.className = 'field-hint';
-          lookupStatusEl.textContent = 'Cole o link do playback para buscar título e letra automaticamente.';
+          if (wasEditing) {
+            cancelEditingSong();
+          } else {
+            formCadastrar.reset();
+            lastLookedUpUrl = '';
+            lookupStatusEl.className = 'field-hint';
+            lookupStatusEl.textContent = 'Cole o link do playback para buscar título e letra automaticamente.';
+          }
           fetchRepertorio();
         } else {
           setWorkflowStatus(
@@ -1358,6 +1529,61 @@
     workflowPollTimer = setInterval(pollOnce, WORKFLOW_POLL_MS);
   }
 
+  function setUrlInputsRequired(isRequired) {
+    inputUrlPlayback.required = isRequired;
+    inputUrlTenor1.required = isRequired;
+    inputUrlTenor2.required = isRequired;
+    inputUrlBaritono.required = isRequired;
+    inputUrlBaixo.required = isRequired;
+  }
+
+  function startEditingSong(musica) {
+    const links = musica.links || {};
+    editingSongId = musica.id;
+    editingOriginalLinks = {
+      playback: (links.playback || '').trim(),
+      tenor1: (links.tenor1 || '').trim(),
+      tenor2: (links.tenor2 || '').trim(),
+      baritono: (links.baritono || '').trim(),
+      baixo: (links.baixo || '').trim(),
+    };
+
+    inputTitulo.value = musica.titulo || '';
+    inputLetra.value = musica.letra || '';
+    inputUrlPlayback.value = editingOriginalLinks.playback;
+    inputUrlTenor1.value = editingOriginalLinks.tenor1;
+    inputUrlTenor2.value = editingOriginalLinks.tenor2;
+    inputUrlBaritono.value = editingOriginalLinks.baritono;
+    inputUrlBaixo.value = editingOriginalLinks.baixo;
+    lastLookedUpUrl = editingOriginalLinks.playback;
+
+    setUrlInputsRequired(false);
+    inputForceReconvert.checked = false;
+    forceReconvertRow.hidden = false;
+    editModeText.textContent = `✏️ Editando: ${musica.titulo || musica.id}`;
+    editModeBanner.hidden = false;
+    btnConvert.textContent = 'Salvar / Reconverter na Nuvem';
+    workflowStatusBox.hidden = true;
+    lookupStatusEl.className = 'field-hint';
+    lookupStatusEl.textContent = 'Edite título/letra para salvar na hora ou altere um link para reconverter os áudios.';
+
+    switchTab('cadastrar');
+  }
+
+  function cancelEditingSong() {
+    editingSongId = null;
+    editingOriginalLinks = null;
+    lastLookedUpUrl = '';
+    setUrlInputsRequired(true);
+    formCadastrar.reset();
+    inputForceReconvert.checked = false;
+    forceReconvertRow.hidden = true;
+    editModeBanner.hidden = true;
+    btnConvert.textContent = 'Converter e Salvar na Nuvem';
+    lookupStatusEl.className = 'field-hint';
+    lookupStatusEl.textContent = 'Cole o link do playback para buscar título e letra automaticamente.';
+  }
+
   async function handleCadastrarSubmit(event) {
     event.preventDefault();
 
@@ -1372,19 +1598,109 @@
       return;
     }
 
-    const inputs = {
-      titulo: inputTitulo.value.trim(),
-      letra: inputLetra.value.trim(),
-      url_playback: inputUrlPlayback.value.trim(),
-      url_tenor1: inputUrlTenor1.value.trim(),
-      url_tenor2: inputUrlTenor2.value.trim(),
-      url_baritono: inputUrlBaritono.value.trim(),
-      url_baixo: inputUrlBaixo.value.trim(),
+    const titulo = inputTitulo.value.trim();
+    const letra = inputLetra.value.trim();
+    const currentLinks = {
+      playback: inputUrlPlayback.value.trim(),
+      tenor1: inputUrlTenor1.value.trim(),
+      tenor2: inputUrlTenor2.value.trim(),
+      baritono: inputUrlBaritono.value.trim(),
+      baixo: inputUrlBaixo.value.trim(),
     };
+
+    if (editingSongId) {
+      const orig = editingOriginalLinks || {
+        playback: '',
+        tenor1: '',
+        tenor2: '',
+        baritono: '',
+        baixo: '',
+      };
+      const linksChanged = ['playback', 'tenor1', 'tenor2', 'baritono', 'baixo'].some(
+        (key) => currentLinks[key] !== orig[key] && currentLinks[key] !== ''
+      );
+      const forceReconvert = inputForceReconvert.checked;
+
+      if (!linksChanged && !forceReconvert) {
+        btnConvert.disabled = true;
+        setWorkflowStatus('Salvando', '', 'Atualizando título e letra diretamente em docs/repertorio.json...');
+
+        try {
+          const targetId = editingSongId;
+          let updatedIndex = -1;
+          const { nextList } = await mutateRepertorioInGitHub(
+            `chore: edita musica ${titulo}`,
+            (remoteList) => {
+              const idx = remoteList.findIndex((item) => item.id === targetId);
+              if (idx === -1) {
+                throw new Error('Música não encontrada no repertório remoto.');
+              }
+              updatedIndex = idx;
+              remoteList[idx] = {
+                ...remoteList[idx],
+                titulo,
+                letra,
+              };
+              return remoteList;
+            }
+          );
+
+          repertorio = nextList;
+          if (selectedSong && selectedSong.id === targetId && updatedIndex !== -1) {
+            selectedSong = nextList[updatedIndex];
+            currentSongNameEl.textContent = selectedSong.titulo || 'Música sem título';
+            broadcast({
+              acao: 'MUSICA_SELECIONADA',
+              musicaId: selectedSong.id,
+              titulo: selectedSong.titulo || null,
+              letra: selectedSong.letra || '',
+            });
+          }
+
+          renderSongsList();
+          cancelEditingSong();
+          setWorkflowStatus('Salvo', 'success', 'Título e letra atualizados na nuvem!');
+        } catch (err) {
+          console.error('Erro ao atualizar metadados:', err);
+          setWorkflowStatus('Erro', 'error', `Falha ao atualizar repertório (${err.message}).`);
+        } finally {
+          btnConvert.disabled = false;
+        }
+        return;
+      }
+
+      if (Object.values(currentLinks).some((val) => !val)) {
+        setWorkflowStatus(
+          'Links incompletos',
+          'error',
+          'Para reconverter os áudios, preencha os 5 links (Playback e as 4 vozes).'
+        );
+        return;
+      }
+    }
+
+    const inputs = {
+      titulo,
+      letra,
+      url_playback: currentLinks.playback,
+      url_tenor1: currentLinks.tenor1,
+      url_tenor2: currentLinks.tenor2,
+      url_baritono: currentLinks.baritono,
+      url_baixo: currentLinks.baixo,
+    };
+    if (editingSongId) {
+      inputs.musicaId = editingSongId;
+    }
 
     btnConvert.disabled = true;
     const dispatchTimestamp = Date.now();
-    setWorkflowStatus('Enviando', '', 'Disparando robô de conversão no GitHub Actions...');
+    setWorkflowStatus(
+      'Enviando',
+      '',
+      editingSongId
+        ? 'Disparando reconversão dos áudios no GitHub Actions...'
+        : 'Disparando robô de conversão no GitHub Actions...'
+    );
 
     try {
       const endpoint = `https://api.github.com/repos/${parsedRepo.full}/actions/workflows/${WORKFLOW_FILE}/dispatches`;
@@ -1526,6 +1842,7 @@
     fetchLyricsForTitle(inputTitulo.value.trim());
   });
 
+  btnCancelEdit.addEventListener('click', cancelEditingSong);
   formCadastrar.addEventListener('submit', handleCadastrarSubmit);
   formConfig.addEventListener('submit', saveConfig);
 

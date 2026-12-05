@@ -724,17 +724,13 @@ body {
 
 .song-item {
   width: 100%;
-  text-align: left;
-  padding: 10px 12px;
   border-radius: var(--radius-sm);
   background: var(--surface-alt);
   border: 1px solid var(--border);
   color: var(--text);
-  cursor: pointer;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  align-items: stretch;
+  overflow: hidden;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
@@ -748,21 +744,110 @@ body {
   border-color: rgba(34, 197, 94, 0.55);
 }
 
+.song-select-btn {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  color: inherit;
+  text-align: left;
+  padding: 10px 8px 10px 12px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: inherit;
+}
+
 .song-item-title {
   font-weight: 600;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   word-break: break-word;
 }
 
 .song-item-tag {
   flex-shrink: 0;
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   font-weight: 700;
   color: var(--text-muted);
 }
 
 .song-item.active .song-item-tag {
   color: #86efac;
+}
+
+.song-item-actions {
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  border-left: 1px solid var(--border);
+}
+
+.song-action-btn {
+  width: 32px;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.song-action-btn + .song-action-btn {
+  border-left: 1px solid var(--border);
+}
+
+.song-edit-btn:hover {
+  background: rgba(56, 189, 248, 0.18);
+  color: #bae6fd;
+}
+
+.song-delete-btn:hover {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fecaca;
+}
+
+.edit-mode-banner {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.edit-mode-text {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #bae6fd;
+  word-break: break-word;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.checkbox-row input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--green);
+  cursor: pointer;
 }
 
 /* Formulários (Abas 2 e 3) */

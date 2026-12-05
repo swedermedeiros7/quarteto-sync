@@ -198,6 +198,11 @@
 
       <!-- ABA 2: CADASTRAR MÚSICA -->
       <section id="tab-cadastrar" class="tab-panel" role="tabpanel" hidden>
+        <div id="edit-mode-banner" class="edit-mode-banner" hidden>
+          <span id="edit-mode-text" class="edit-mode-text">✏️ Editando música</span>
+          <button type="button" id="btn-cancel-edit" class="btn-small">Cancelar edição</button>
+        </div>
+
         <form id="form-cadastrar" class="form-stack">
           <div class="field-group">
             <label for="input-url-playback">Link do Playback (YouTube ou URL direta)</label>
@@ -249,6 +254,11 @@
               <input type="url" id="input-url-baixo" placeholder="https://..." required>
             </div>
           </div>
+
+          <label id="force-reconvert-row" class="checkbox-row" for="input-force-reconvert" hidden>
+            <input type="checkbox" id="input-force-reconvert">
+            <span>Forçar reconversão dos áudios</span>
+          </label>
 
           <button type="submit" id="btn-convert" class="btn-primary-submit">
             Converter e Salvar na Nuvem

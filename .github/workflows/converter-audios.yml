@@ -31,6 +31,11 @@ on:
         description: "URL do áudio do Baixo"
         required: true
         type: string
+      musicaId:
+        description: "ID existente da música (opcional, para reconversão/edição)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -63,8 +68,14 @@ jobs:
           ffmpeg -version | head -n 1
 
       - name: Gerar ID único
+        env:
+          INPUT_MUSICA_ID: ${{ inputs.musicaId }}
         run: |
-          echo "MUSICA_ID=musica_$(date +%s)" >> "$GITHUB_ENV"
+          if [ -n "$INPUT_MUSICA_ID" ]; then
+            echo "MUSICA_ID=$INPUT_MUSICA_ID" >> "$GITHUB_ENV"
+          else
+            echo "MUSICA_ID=musica_$(date +%s)" >> "$GITHUB_ENV"
+          fi
 
       - name: Baixar e converter áudios
         env:
@@ -91,7 +102,9 @@ jobs:
             local url="$2"
             local destino="docs/audios/${MUSICA_ID}_${voz}.mp3"
 
+            rm -f "$destino"
             yt-dlp --no-playlist \
+              --force-overwrites \
               --cookies /tmp/cookies.txt \
               -x --audio-format mp3 --audio-quality 64K \
               --postprocessor-args "ffmpeg:-ac 1" \
@@ -114,6 +127,11 @@ jobs:
         env:
           TITULO: ${{ inputs.titulo }}
           LETRA: ${{ inputs.letra }}
+          URL_PLAYBACK: ${{ inputs.url_playback }}
+          URL_TENOR1: ${{ inputs.url_tenor1 }}
+          URL_TENOR2: ${{ inputs.url_tenor2 }}
+          URL_BARITONO: ${{ inputs.url_baritono }}
+          URL_BAIXO: ${{ inputs.url_baixo }}
         run: |
           python3 - <<'EOF'
           import json
@@ -136,18 +154,46 @@ jobs:
                   "baritono": f"audios/{musica_id}_baritono.mp3",
                   "baixo": f"audios/{musica_id}_baixo.mp3",
               },
+              "links": {
+                  "playback": os.environ["URL_PLAYBACK"],
+                  "tenor1": os.environ["URL_TENOR1"],
+                  "tenor2": os.environ["URL_TENOR2"],
+                  "baritono": os.environ["URL_BARITONO"],
+                  "baixo": os.environ["URL_BAIXO"],
+              },
           }
 
-          repertorio.append(novo_item)
+          existente_idx = next(
+              (idx for idx, item in enumerate(repertorio) if item.get("id") == musica_id),
+              None,
+          )
+          if existente_idx is not None:
+              trechos_existentes = repertorio[existente_idx].get("trechos")
+              if isinstance(trechos_existentes, list):
+                  novo_item["trechos"] = trechos_existentes
+              repertorio[existente_idx] = novo_item
+          else:
+              repertorio.append(novo_item)
+
           with repertorio_path.open("w", encoding="utf-8") as f:
               json.dump(repertorio, f, indent=2, ensure_ascii=False)
               f.write("\n")
           EOF
 
       - name: Commit e push
+        env:
+          INPUT_MUSICA_ID: ${{ inputs.musicaId }}
         run: |
           git config user.name "GitHub Actions"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add docs/
-          git commit -m "chore: adiciona musica"
-          git push
+          if ! git diff --cached --quiet; then
+            if [ -n "$INPUT_MUSICA_ID" ]; then
+              git commit -m "chore: atualiza musica"
+            else
+              git commit -m "chore: adiciona musica"
+            fi
+            git push
+          else
+            echo "Nenhuma alteração para commitar."
+          fi
