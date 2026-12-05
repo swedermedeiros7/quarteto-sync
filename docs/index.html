@@ -27,7 +27,10 @@
       </header>
 
       <div id="lobby-song-banner" class="lobby-song-banner is-waiting" role="status" aria-live="polite">
-        <span class="lobby-song-label">MÚSICA DO ENSAIO</span>
+        <div class="lobby-song-header-row">
+          <span class="lobby-song-label">MÚSICA DO ENSAIO</span>
+          <span id="lobby-live-badge" class="lobby-live-badge" hidden>Ao vivo • Entrar agora</span>
+        </div>
         <strong id="lobby-song-title" class="lobby-song-title">Aguardando o diretor selecionar a música...</strong>
       </div>
 
@@ -90,6 +93,10 @@
 
         <div id="audio-progress-track" class="audio-progress-track" aria-hidden="true">
           <div id="audio-progress-bar" class="audio-progress-bar"></div>
+        </div>
+
+        <div id="director-mute-banner" class="director-mute-banner" hidden role="alert">
+          🔇 Voz silenciada pelo diretor
         </div>
 
         <label class="volume-control" for="volume-slider">
