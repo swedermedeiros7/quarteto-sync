@@ -10,11 +10,6 @@
       "baritono": "audios/musica_1796481955_baritono.mp3",
       "baixo": "audios/musica_1796481955_baixo.mp3"
     },
-    "trechos": [
-      {
-        "nome": "teste",
-        "tempo": 17.5
-      }
-    ]
+    "trechos": []
   }
 ]
