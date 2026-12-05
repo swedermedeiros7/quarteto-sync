@@ -52,9 +52,12 @@ jobs:
           sudo apt-get install -y ffmpeg jq
           curl -fsSL https://deno.land/install.sh | sh
           echo "$HOME/.deno/bin" >> "$GITHUB_PATH"
-          sudo curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp
-          sudo chmod a+rx /usr/local/bin/yt-dlp
-          sudo yt-dlp --update-to nightly
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          python3 -m pip install --break-system-packages -U --pre "yt-dlp[default]" || {
+            sudo curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp
+            sudo chmod a+rx /usr/local/bin/yt-dlp
+          }
           yt-dlp --version
           "$HOME/.deno/bin/deno" --version
           ffmpeg -version | head -n 1
