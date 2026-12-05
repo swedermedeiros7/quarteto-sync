@@ -10,6 +10,11 @@
       "baritono": "audios/musica_1796481955_baritono.mp3",
       "baixo": "audios/musica_1796481955_baixo.mp3"
     },
-    "trechos": []
+    "trechos": [
+      {
+        "nome": "Quem vier a fonte",
+        "tempo": 58.5
+      }
+    ]
   }
 ]
