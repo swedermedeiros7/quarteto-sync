@@ -22,9 +22,11 @@
   const lobbySongTitleEl = document.getElementById('lobby-song-title');
   const voiceCards = Array.from(document.querySelectorAll('.voice-card'));
 
+  const stageHeaderCard = document.getElementById('stage-header-card');
   const activeVoiceBadge = document.getElementById('active-voice-badge');
   const btnChangeVoice = document.getElementById('btn-change-voice');
   const stageSongTitleEl = document.getElementById('stage-song-title');
+  const audioReadyBanner = document.getElementById('audio-ready-banner');
   const playbackDotEl = document.getElementById('playback-dot');
   const playbackStatusEl = document.getElementById('playback-status');
   const playbackTimeEl = document.getElementById('playback-time');
@@ -167,6 +169,10 @@
     playbackDotEl.className = 'playback-dot';
     if (state !== 'waiting') {
       playbackDotEl.classList.add(state);
+    }
+    if (audioReadyBanner) {
+      audioReadyBanner.classList.remove('is-waiting', 'is-loading', 'is-ready', 'is-playing', 'is-paused', 'is-error');
+      audioReadyBanner.classList.add(`is-${state}`);
     }
   }
 
@@ -367,7 +373,7 @@
 
     if (remainingMs <= 0) {
       cancelCountdownOverlay();
-      setPlaybackStatus('Tocando em sincronia...', 'playing');
+      setPlaybackStatus('▶ Tocando ao vivo sincronizado com o diretor', 'playing');
       return;
     }
 
@@ -411,13 +417,13 @@
         setPlaybackStatus('Contagem regressiva iniciada...', 'ready');
         renderCountdownTick(targetTimestamp);
       } else {
-        setPlaybackStatus('Tocando em sincronia...', 'playing');
+        setPlaybackStatus('▶ Tocando ao vivo sincronizado com o diretor', 'playing');
       }
     } else {
       const catchUpOffset = startOffset + (Math.abs(delayMs) / 1000);
       startBufferAtContextTime(audioContext.currentTime, catchUpOffset);
       if (isPlaying) {
-        setPlaybackStatus('Tocando em sincronia...', 'playing');
+        setPlaybackStatus('▶ Tocando ao vivo sincronizado com o diretor', 'playing');
       }
     }
   }
@@ -489,7 +495,7 @@
 
     pendingSong = null;
     setAudioProgress(0, true);
-    setPlaybackStatus('Baixando e preparando áudio...', 'waiting');
+    setPlaybackStatus('⏳ Baixando e preparando sua guia de voz...', 'loading');
 
     try {
       const response = await fetch(audioUrl);
@@ -505,7 +511,7 @@
       loadingSongId = null;
       setAudioProgress(0, false);
       updateTimeDisplay(0);
-      setPlaybackStatus('Áudio pronto! Aguardando o diretor liberar o som...', 'ready');
+      setPlaybackStatus('✅ Áudio carregado e pronto! Aguardando o diretor liberar o som...', 'ready');
 
       if (pendingCountdown) {
         const { targetTimestamp, startOffset, showCountdown = true } = pendingCountdown;
@@ -524,7 +530,7 @@
         );
         if (compensated < audioBuffer.duration) {
           startBufferAtContextTime(audioContext.currentTime, compensated);
-          setPlaybackStatus('Tocando em sincronia...', 'playing');
+          setPlaybackStatus('▶ Tocando ao vivo sincronizado com o diretor', 'playing');
         }
       }
     } catch (err) {
@@ -607,7 +613,11 @@
   }
 
   function enterStageScreen(voz) {
-    activeVoiceBadge.textContent = VOICE_LABELS[voz] || voz;
+    const label = VOICE_LABELS[voz] || voz;
+    activeVoiceBadge.textContent = `🎤 ${label.toUpperCase()}`;
+    if (stageHeaderCard) {
+      stageHeaderCard.dataset.voz = voz;
+    }
     screenLobby.hidden = true;
     screenStage.hidden = false;
     requestWakeLock();
@@ -712,7 +722,7 @@
           updateTimeDisplay(0);
           if (selectedVoice) {
             setAudioProgress(0, true);
-            setPlaybackStatus('Preparando áudio da nova música...', 'waiting');
+            setPlaybackStatus('⏳ Baixando e preparando sua guia de voz...', 'loading');
           } else {
             setAudioProgress(0, false);
           }
@@ -829,7 +839,7 @@
             compensatedPos < audioBuffer.duration
           ) {
             startBufferAtContextTime(audioContext.currentTime, compensatedPos);
-            setPlaybackStatus('Tocando em sincronia...', 'playing');
+            setPlaybackStatus('▶ Tocando ao vivo sincronizado com o diretor', 'playing');
           }
         }
 
