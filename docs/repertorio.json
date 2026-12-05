@@ -9,6 +9,12 @@
       "tenor2": "audios/musica_1796481955_tenor2.mp3",
       "baritono": "audios/musica_1796481955_baritono.mp3",
       "baixo": "audios/musica_1796481955_baixo.mp3"
-    }
+    },
+    "trechos": [
+      {
+        "nome": "teste",
+        "tempo": 17.5
+      }
+    ]
   }
 ]
