@@ -294,15 +294,97 @@ body {
   word-break: break-word;
 }
 
-.playback-timer {
-  flex-shrink: 0;
-  font-size: 0.76rem;
+.scrubber-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.scrubber-track-wrap {
+  position: relative;
+  height: 22px;
+  display: flex;
+  align-items: center;
+}
+
+.scrubber-ticks {
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  top: 50%;
+  height: 10px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.scrubber-tick {
+  position: absolute;
+  top: 50%;
+  width: 4px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--amber);
+  box-shadow: 0 0 6px rgba(245, 158, 11, 0.75);
+  transform: translate(-50%, -50%);
+}
+
+.playback-scrubber {
+  --scrubber-pct: 0%;
+  position: relative;
+  z-index: 3;
+  width: 100%;
+  margin: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    #38bdf8 0%,
+    var(--green) var(--scrubber-pct),
+    rgba(255, 255, 255, 0.14) var(--scrubber-pct),
+    rgba(255, 255, 255, 0.14) 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+
+.playback-scrubber:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.playback-scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #f8fafc;
+  border: 2px solid var(--green);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+  cursor: pointer;
+}
+
+.playback-scrubber::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #f8fafc;
+  border: 2px solid var(--green);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+  cursor: pointer;
+}
+
+.scrubber-times {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.73rem;
   font-weight: 600;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
-  background: rgba(255, 255, 255, 0.05);
-  padding: 3px 8px;
-  border-radius: 999px;
 }
 
 .playback-status {

@@ -76,7 +76,27 @@
               <span class="meta-label">Música selecionada</span>
               <strong id="current-song-name" class="current-song-name">Nenhuma música selecionada</strong>
             </div>
-            <span id="playback-timer" class="playback-timer">00:00 / 00:00</span>
+          </div>
+
+          <div class="scrubber-block">
+            <div class="scrubber-track-wrap">
+              <div id="scrubber-ticks" class="scrubber-ticks" aria-hidden="true"></div>
+              <input
+                type="range"
+                id="playback-scrubber"
+                class="playback-scrubber"
+                min="0"
+                max="100"
+                step="0.1"
+                value="0"
+                disabled
+                aria-label="Posição da música"
+              >
+            </div>
+            <div class="scrubber-times">
+              <span id="playback-current-time">00:00</span>
+              <span id="playback-duration">00:00</span>
+            </div>
           </div>
 
           <p id="playback-status" class="playback-status">Selecione uma música no repertório abaixo.</p>

@@ -361,11 +361,11 @@
     countdownRafId = requestAnimationFrame(() => renderCountdownTick(targetTimestamp));
   }
 
-  function schedulePlaybackAt(targetTimestamp, startOffset = 0) {
+  function schedulePlaybackAt(targetTimestamp, startOffset = 0, showCountdown = true) {
     if (typeof targetTimestamp !== 'number') return;
 
     if (!audioContext || !audioBuffer) {
-      pendingCountdown = { targetTimestamp, startOffset };
+      pendingCountdown = { targetTimestamp, startOffset, showCountdown };
       setPlaybackStatus('Carregando áudio para iniciar...', 'waiting');
       return;
     }
@@ -382,8 +382,12 @@
     if (delayMs > 0) {
       const startCtxTime = audioContext.currentTime + (delayMs / 1000);
       startBufferAtContextTime(startCtxTime, startOffset);
-      setPlaybackStatus('Contagem regressiva iniciada...', 'ready');
-      renderCountdownTick(targetTimestamp);
+      if (showCountdown) {
+        setPlaybackStatus('Contagem regressiva iniciada...', 'ready');
+        renderCountdownTick(targetTimestamp);
+      } else {
+        setPlaybackStatus('Tocando em sincronia...', 'playing');
+      }
     } else {
       const catchUpOffset = startOffset + (Math.abs(delayMs) / 1000);
       startBufferAtContextTime(audioContext.currentTime, catchUpOffset);
@@ -462,8 +466,8 @@
       setPlaybackStatus('Áudio pronto! Aguardando o diretor liberar o som...', 'ready');
 
       if (pendingCountdown) {
-        const { targetTimestamp, startOffset } = pendingCountdown;
-        schedulePlaybackAt(targetTimestamp, startOffset);
+        const { targetTimestamp, startOffset, showCountdown = true } = pendingCountdown;
+        schedulePlaybackAt(targetTimestamp, startOffset, showCountdown);
       }
     } catch (err) {
       if (token !== loadToken) return;
@@ -670,7 +674,17 @@
             : (typeof msg.offset === 'number' ? msg.offset : 0));
         pausedOffset = Math.max(0, offsetSegundos);
         updateTimeDisplay(pausedOffset);
-        schedulePlaybackAt(msg.targetTimestamp, pausedOffset);
+        schedulePlaybackAt(msg.targetTimestamp, pausedOffset, true);
+        break;
+      }
+
+      case 'JUMP_NOW': {
+        const offsetSegundos = typeof msg.offsetSegundos === 'number'
+          ? msg.offsetSegundos
+          : (typeof msg.tempoAtual === 'number' ? msg.tempoAtual : 0);
+        pausedOffset = Math.max(0, offsetSegundos);
+        updateTimeDisplay(pausedOffset);
+        schedulePlaybackAt(msg.targetTimestamp, pausedOffset, false);
         break;
       }
 

@@ -24,7 +24,10 @@
   const voiceLights = Array.from(document.querySelectorAll('.voice-light'));
   const connectedCountEl = document.getElementById('connected-count');
   const currentSongNameEl = document.getElementById('current-song-name');
-  const playbackTimerEl = document.getElementById('playback-timer');
+  const playbackScrubber = document.getElementById('playback-scrubber');
+  const scrubberTicksEl = document.getElementById('scrubber-ticks');
+  const playbackCurrentTimeEl = document.getElementById('playback-current-time');
+  const playbackDurationEl = document.getElementById('playback-duration');
   const playbackStatusEl = document.getElementById('playback-status');
   const btnPlay = document.getElementById('btn-play');
   const btnPause = document.getElementById('btn-pause');
@@ -93,6 +96,7 @@
   let currentVolume = 1;
 
   let isPlaying = false;
+  let isScrubbing = false;
   let tempoAtualSegundos = 0;
   let scheduledStartCtxTime = 0;
   let playbackStartCtxTime = 0;
@@ -495,10 +499,47 @@
     );
   }
 
+  function syncScrubberUI(currentSec, durationSec) {
+    const safeDuration = Math.max(0, durationSec || 0);
+    const clampedPos = safeDuration > 0
+      ? Math.min(safeDuration, Math.max(0, currentSec || 0))
+      : 0;
+
+    playbackCurrentTimeEl.textContent = formatTime(clampedPos);
+    playbackDurationEl.textContent = formatTime(safeDuration);
+    playbackScrubber.disabled = !playbackBuffer;
+    playbackScrubber.max = safeDuration > 0 ? String(Number(safeDuration.toFixed(1))) : '100';
+
+    if (!isScrubbing) {
+      playbackScrubber.value = String(Number(clampedPos.toFixed(1)));
+      const pct = safeDuration > 0 ? (clampedPos / safeDuration) * 100 : 0;
+      playbackScrubber.style.setProperty('--scrubber-pct', `${pct.toFixed(2)}%`);
+    }
+  }
+
+  function renderScrubberTicks() {
+    scrubberTicksEl.innerHTML = '';
+    if (!selectedSong || !Array.isArray(selectedSong.trechos) || !playbackBuffer || playbackBuffer.duration <= 0) {
+      return;
+    }
+
+    const duration = playbackBuffer.duration;
+    for (const trecho of selectedSong.trechos) {
+      const tempo = Number(trecho.tempo);
+      if (!Number.isFinite(tempo) || tempo < 0 || tempo > duration) continue;
+      const pct = (Math.min(1, Math.max(0, tempo / duration)) * 100).toFixed(2);
+      const tick = document.createElement('span');
+      tick.className = 'scrubber-tick';
+      tick.style.left = `${pct}%`;
+      tick.title = `${trecho.nome} (${formatTime(tempo)})`;
+      scrubberTicksEl.appendChild(tick);
+    }
+  }
+
   function updateTransportUI() {
     const duration = playbackBuffer ? playbackBuffer.duration : 0;
     const pos = playbackBuffer ? getCurrentPlaybackPosition() : 0;
-    playbackTimerEl.textContent = `${formatTime(pos)} / ${formatTime(duration)}`;
+    syncScrubberUI(pos, duration);
 
     btnPlay.textContent = !isPlaying && tempoAtualSegundos > 0
       ? '▶ CONTINUAR (3, 2, 1)'
@@ -529,7 +570,9 @@
         playbackBuffer.duration,
         Math.max(0, audioContext.currentTime - playbackStartCtxTime)
       );
-      playbackTimerEl.textContent = `${formatTime(tempoAtualSegundos)} / ${formatTime(playbackBuffer.duration)}`;
+      if (!isScrubbing) {
+        syncScrubberUI(tempoAtualSegundos, playbackBuffer.duration);
+      }
     }
 
     timerRafId = requestAnimationFrame(updatePlaybackTimerLoop);
@@ -605,6 +648,48 @@
       'ready'
     );
     renderCountdownLoop(targetTimestamp);
+    updatePlaybackTimerLoop();
+  }
+
+  function jumpSyncedPlayback(targetOffsetSec, leadMs = 300) {
+    if (!playbackBuffer) return;
+    ensureAudioContext();
+
+    const offsetSegundos = Math.min(playbackBuffer.duration, Math.max(0, Number(targetOffsetSec) || 0));
+    if (offsetSegundos >= playbackBuffer.duration - 0.1) {
+      stopLocalPlayback(false);
+      setPlaybackStatus('Fim da música.', 'ready');
+      return;
+    }
+
+    stopLocalPlayback(true);
+    tempoAtualSegundos = offsetSegundos;
+
+    const targetTimestamp = Date.now() + leadMs;
+    broadcast({ acao: 'JUMP_NOW', targetTimestamp, offsetSegundos });
+
+    const delaySeconds = Math.max(0, (targetTimestamp - Date.now()) / 1000);
+    const startCtxTime = audioContext.currentTime + delaySeconds;
+
+    const source = audioContext.createBufferSource();
+    source.buffer = playbackBuffer;
+    source.connect(gainNode);
+
+    currentSource = source;
+    scheduledStartCtxTime = startCtxTime;
+    playbackStartCtxTime = startCtxTime - offsetSegundos;
+    isPlaying = true;
+    updateTransportUI();
+
+    source.onended = () => {
+      if (currentSource === source) {
+        stopLocalPlayback(false);
+        setPlaybackStatus('Música finalizada.', 'ready');
+      }
+    };
+
+    source.start(startCtxTime, offsetSegundos);
+    setPlaybackStatus(`Tocando a partir de ${formatTime(offsetSegundos)}!`, 'playing');
     updatePlaybackTimerLoop();
   }
 
@@ -687,6 +772,7 @@
 
     if (!selectedSong) {
       setMarkerFormEnabled(false);
+      renderScrubberTicks();
       const emptyEl = document.createElement('p');
       emptyEl.className = 'markers-empty';
       emptyEl.textContent = 'Selecione uma música para usar marcadores.';
@@ -695,6 +781,7 @@
     }
 
     setMarkerFormEnabled(!isSavingMarkers);
+    renderScrubberTicks();
 
     const trechos = Array.isArray(selectedSong.trechos)
       ? [...selectedSong.trechos].sort((a, b) => Number(a.tempo) - Number(b.tempo))
@@ -717,9 +804,9 @@
       playBtn.className = 'marker-play-btn';
       playBtn.disabled = !playbackBuffer || isSavingMarkers;
       playBtn.textContent = `🎯 ${trecho.nome} (${formatTime(trecho.tempo)})`;
-      playBtn.title = `Tocar a partir de ${formatTime(trecho.tempo)}`;
+      playBtn.title = `Pular direto para ${formatTime(trecho.tempo)}`;
       playBtn.addEventListener('click', () => {
-        startSyncedPlayback(Number(trecho.tempo));
+        jumpSyncedPlayback(Number(trecho.tempo), 300);
       });
 
       const delBtn = document.createElement('button');
@@ -1271,6 +1358,60 @@
 
   pcVolumeSlider.addEventListener('input', (event) => {
     updatePcVolume(event.target.value);
+  });
+
+  playbackScrubber.addEventListener('pointerdown', () => {
+    isScrubbing = true;
+  });
+
+  playbackScrubber.addEventListener('mousedown', () => {
+    isScrubbing = true;
+  });
+
+  playbackScrubber.addEventListener('touchstart', () => {
+    isScrubbing = true;
+  }, { passive: true });
+
+  playbackScrubber.addEventListener('input', () => {
+    if (!playbackBuffer) return;
+    isScrubbing = true;
+    const previewSec = Math.min(playbackBuffer.duration, Math.max(0, Number(playbackScrubber.value) || 0));
+    const formatted = formatTime(previewSec);
+    playbackCurrentTimeEl.textContent = formatted;
+    const pct = playbackBuffer.duration > 0 ? (previewSec / playbackBuffer.duration) * 100 : 0;
+    playbackScrubber.style.setProperty('--scrubber-pct', `${pct.toFixed(2)}%`);
+
+    lastCapturedFormatted = formatted;
+    lastCapturedSeconds = Number(previewSec.toFixed(1));
+    inputMarkerTime.value = formatted;
+  });
+
+  playbackScrubber.addEventListener('change', () => {
+    isScrubbing = false;
+    if (!playbackBuffer) return;
+    const novoTempo = Math.min(playbackBuffer.duration, Math.max(0, Number(playbackScrubber.value) || 0));
+    const formatted = formatTime(novoTempo);
+
+    tempoAtualSegundos = novoTempo;
+    lastCapturedFormatted = formatted;
+    lastCapturedSeconds = Number(novoTempo.toFixed(1));
+    inputMarkerTime.value = formatted;
+
+    if (isPlaying) {
+      jumpSyncedPlayback(novoTempo, 250);
+    } else {
+      updateTransportUI();
+      broadcast({ acao: 'SEEK', tempoAtual: novoTempo });
+      setPlaybackStatus(`Posicionado em ${formatted}.`, 'ready');
+    }
+  });
+
+  playbackScrubber.addEventListener('pointerup', () => {
+    isScrubbing = false;
+  });
+
+  playbackScrubber.addEventListener('blur', () => {
+    isScrubbing = false;
   });
 
   inputUrlPlayback.addEventListener('change', () => {
