@@ -5,7 +5,7 @@
   const DEFAULT_REPO = 'swedermedeiros7/quarteto-sync';
   const WORKFLOW_FILE = 'converter-audios.yml';
   const COUNTDOWN_MS = 3000;
-  const HEARTBEAT_INTERVAL_MS = 3000;
+  const HEARTBEAT_INTERVAL_MS = 2000;
   const WORKFLOW_POLL_MS = 5000;
   const VOICES = ['tenor1', 'tenor2', 'baritono', 'baixo'];
 
@@ -261,8 +261,9 @@
     if (!conn || !conn.open || !musica || !musica.audios || !musica.audios[voz]) return;
     conn.send({
       acao: 'CARREGAR_MUSICA',
+      musicaId: musica.id,
       titulo: musica.titulo,
-      letra: musica.letra,
+      letra: musica.letra || '',
       audioUrl: buildAudioUrl(musica.audios[voz]),
     });
   }
@@ -271,6 +272,7 @@
     return {
       acao: 'ESTADO_VOZES',
       vozesOcupadas: { ...vozesOcupadas },
+      musicaAtualId: selectedSong ? selectedSong.id : null,
       musicaAtualTitulo: selectedSong ? selectedSong.titulo : null,
     };
   }
@@ -327,6 +329,14 @@
           broadcast(buildVoiceStatePayload());
         }
         break;
+
+      case 'SOLICITAR_MUSICA': {
+        const voz = getVoiceOfPeer(conn.peer);
+        if (voz && selectedSong) {
+          sendSongToPeer(conn, voz, selectedSong);
+        }
+        break;
+      }
 
       default:
         break;
@@ -423,10 +433,6 @@
   }
 
   function cancelTimersAndOverlay() {
-    if (heartbeatInterval !== null) {
-      clearInterval(heartbeatInterval);
-      heartbeatInterval = null;
-    }
     if (timerRafId !== null) {
       cancelAnimationFrame(timerRafId);
       timerRafId = null;
@@ -437,6 +443,32 @@
     }
     lastCountdownDigit = null;
     countdownOverlay.hidden = true;
+  }
+
+  function stopContinuousHeartbeat() {
+    if (heartbeatInterval !== null) {
+      clearInterval(heartbeatInterval);
+      heartbeatInterval = null;
+    }
+  }
+
+  function startContinuousHeartbeat() {
+    stopContinuousHeartbeat();
+    heartbeatInterval = setInterval(() => {
+      if (connections.size === 0) return;
+
+      const activelyPlaying = Boolean(
+        isPlaying && audioContext && audioContext.currentTime >= scheduledStartCtxTime
+      );
+
+      broadcast({
+        acao: 'HEARTBEAT',
+        tocando: activelyPlaying,
+        tempoAtual: getCurrentPlaybackPosition(),
+        musicaAtualId: selectedSong ? selectedSong.id : null,
+        musicaAtualTitulo: selectedSong ? selectedSong.titulo : null,
+      });
+    }, HEARTBEAT_INTERVAL_MS);
   }
 
   function stopLocalSource() {
@@ -574,14 +606,6 @@
     );
     renderCountdownLoop(targetTimestamp);
     updatePlaybackTimerLoop();
-
-    heartbeatInterval = setInterval(() => {
-      if (!isPlaying || !audioContext || audioContext.currentTime < scheduledStartCtxTime) {
-        return;
-      }
-      const tempoAtual = audioContext.currentTime - playbackStartCtxTime;
-      broadcast({ acao: 'HEARTBEAT', tempoAtual });
-    }, HEARTBEAT_INTERVAL_MS);
   }
 
   function pauseAllPlayback() {
@@ -876,7 +900,12 @@
 
     currentSongNameEl.textContent = musica.titulo || 'Música sem título';
     renderSongsList();
-    broadcast({ acao: 'MUSICA_SELECIONADA', titulo: musica.titulo || null });
+    broadcast({
+      acao: 'MUSICA_SELECIONADA',
+      musicaId: musica.id,
+      titulo: musica.titulo || null,
+      letra: musica.letra || '',
+    });
     broadcastCurrentSongToSingers();
 
     const playbackRel = musica.audios && musica.audios.playback;
@@ -1270,6 +1299,7 @@
 
   window.addEventListener('pagehide', () => {
     stopWorkflowPolling();
+    stopContinuousHeartbeat();
     stopLocalPlayback();
     if (peer) {
       try {
@@ -1285,6 +1315,7 @@
     renderSemaphore();
     await loadConfig();
     initHostPeer();
+    startContinuousHeartbeat();
     fetchRepertorio();
   }
 

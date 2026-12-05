@@ -78,7 +78,7 @@
           <span id="active-voice-badge" class="voice-badge">1º Tenor</span>
           <button type="button" id="btn-change-voice" class="btn-change-voice">Trocar voz</button>
         </div>
-        <h2 id="song-title" class="song-title">Nenhuma música carregada</h2>
+        <h2 id="stage-song-title" class="song-title">Nenhuma música carregada</h2>
       </header>
 
       <div class="stage-toolbar">
@@ -86,6 +86,10 @@
           <span id="playback-dot" class="playback-dot" aria-hidden="true"></span>
           <span id="playback-status" class="playback-status-text">Aguardando o diretor liberar o som...</span>
           <span id="playback-time" class="playback-time">00:00</span>
+        </div>
+
+        <div id="audio-progress-track" class="audio-progress-track" aria-hidden="true">
+          <div id="audio-progress-bar" class="audio-progress-bar"></div>
         </div>
 
         <label class="volume-control" for="volume-slider">

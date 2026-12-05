@@ -23,10 +23,12 @@
 
   const activeVoiceBadge = document.getElementById('active-voice-badge');
   const btnChangeVoice = document.getElementById('btn-change-voice');
-  const songTitleEl = document.getElementById('song-title');
+  const stageSongTitleEl = document.getElementById('stage-song-title');
   const playbackDotEl = document.getElementById('playback-dot');
   const playbackStatusEl = document.getElementById('playback-status');
   const playbackTimeEl = document.getElementById('playback-time');
+  const audioProgressTrack = document.getElementById('audio-progress-track');
+  const audioProgressBar = document.getElementById('audio-progress-bar');
   const volumeSlider = document.getElementById('volume-slider');
   const volumeValueEl = document.getElementById('volume-value');
   const lyricsContainer = document.getElementById('lyrics-container');
@@ -55,6 +57,10 @@
   let currentVolume = 1;
 
   let loadToken = 0;
+  let currentSongId = null;
+  let loadingSongId = null;
+  let lastLobbyTitle = '';
+  let lastRequestedSongId = null;
   let pendingSong = null;
   let pendingCountdown = null;
 
@@ -77,6 +83,26 @@
   function updateTimeDisplay(seconds) {
     if (playbackTimeEl) {
       playbackTimeEl.textContent = formatTime(seconds);
+    }
+    if (audioProgressBar && !audioProgressBar.classList.contains('is-loading')) {
+      const ratio = audioBuffer && audioBuffer.duration > 0
+        ? Math.max(0, Math.min(1, (seconds || 0) / audioBuffer.duration))
+        : 0;
+      audioProgressBar.style.width = `${(ratio * 100).toFixed(2)}%`;
+    }
+  }
+
+  function setAudioProgress(ratio, isLoading = false) {
+    if (!audioProgressBar) return;
+    audioProgressBar.classList.toggle('is-loading', isLoading);
+    if (audioProgressTrack) {
+      audioProgressTrack.dataset.state = isLoading ? 'loading' : 'ready';
+    }
+    if (isLoading) {
+      audioProgressBar.style.width = '35%';
+    } else {
+      const clamped = Math.max(0, Math.min(1, ratio || 0));
+      audioProgressBar.style.width = `${(clamped * 100).toFixed(2)}%`;
     }
   }
 
@@ -103,13 +129,32 @@
 
   function updateLobbySongTitle(titulo) {
     const cleanTitle = typeof titulo === 'string' ? titulo.trim() : '';
-    if (cleanTitle) {
-      lobbySongTitleEl.textContent = cleanTitle;
-      lobbySongBanner.classList.remove('is-waiting');
-    } else {
-      lobbySongTitleEl.textContent = 'Aguardando o diretor selecionar a música...';
-      lobbySongBanner.classList.add('is-waiting');
+    if (cleanTitle !== lastLobbyTitle) {
+      lastLobbyTitle = cleanTitle;
+      if (cleanTitle) {
+        lobbySongTitleEl.textContent = cleanTitle;
+        lobbySongBanner.classList.remove('is-waiting');
+      } else {
+        lobbySongTitleEl.textContent = 'Aguardando o diretor selecionar a música...';
+        lobbySongBanner.classList.add('is-waiting');
+      }
     }
+    if (cleanTitle) {
+      stageSongTitleEl.textContent = cleanTitle;
+    } else {
+      stageSongTitleEl.textContent = 'Nenhuma música carregada';
+    }
+  }
+
+  function applyLyricsText(letra) {
+    if (typeof letra === 'string' && letra.trim()) {
+      lyricsTextEl.textContent = letra;
+      lyricsTextEl.classList.remove('lyrics-empty');
+    } else if (typeof letra === 'string') {
+      lyricsTextEl.textContent = 'Letra não informada para esta música.';
+      lyricsTextEl.classList.add('lyrics-empty');
+    }
+    lyricsContainer.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function setPlaybackStatus(message, state = 'waiting') {
@@ -368,35 +413,36 @@
 
   async function loadSong(songMsg) {
     const token = ++loadToken;
+    const incomingId = songMsg.musicaId || songMsg.titulo || null;
+    currentSongId = incomingId;
+    loadingSongId = incomingId;
+    lastRequestedSongId = null;
+
     stopPlayback(false);
     audioBuffer = null;
+    setAudioProgress(0, false);
 
     const titulo = songMsg.titulo || 'Música sem título';
-    const letra = typeof songMsg.letra === 'string' ? songMsg.letra : '';
     const audioUrl = songMsg.audioUrl || (selectedVoice && songMsg.audios && songMsg.audios[selectedVoice]);
 
-    updateLobbySongTitle(songMsg.titulo);
-    songTitleEl.textContent = titulo;
-    if (letra.trim()) {
-      lyricsTextEl.textContent = letra;
-      lyricsTextEl.classList.remove('lyrics-empty');
-    } else {
-      lyricsTextEl.textContent = 'Letra não informada para esta música.';
-      lyricsTextEl.classList.add('lyrics-empty');
-    }
-    lyricsContainer.scrollTo({ top: 0, behavior: 'smooth' });
+    updateLobbySongTitle(titulo);
+    stageSongTitleEl.textContent = titulo;
+    applyLyricsText(typeof songMsg.letra === 'string' ? songMsg.letra : '');
 
     if (!audioUrl) {
+      loadingSongId = null;
       setPlaybackStatus('Aguardando URL do áudio...', 'waiting');
       return;
     }
 
     if (!audioContext) {
       pendingSong = songMsg;
+      loadingSongId = null;
       return;
     }
 
     pendingSong = null;
+    setAudioProgress(0, true);
     setPlaybackStatus('Baixando e preparando áudio...', 'waiting');
 
     try {
@@ -410,6 +456,9 @@
       if (token !== loadToken) return;
 
       audioBuffer = decoded;
+      loadingSongId = null;
+      setAudioProgress(0, false);
+      updateTimeDisplay(0);
       setPlaybackStatus('Áudio pronto! Aguardando o diretor liberar o som...', 'ready');
 
       if (pendingCountdown) {
@@ -418,6 +467,8 @@
       }
     } catch (err) {
       if (token !== loadToken) return;
+      loadingSongId = null;
+      setAudioProgress(0, false);
       console.error('Erro ao carregar áudio:', err);
       setPlaybackStatus('Falha ao carregar o áudio desta voz.', 'error');
     }
@@ -580,9 +631,25 @@
     }
 
     switch (acao) {
-      case 'MUSICA_SELECIONADA':
+      case 'MUSICA_SELECIONADA': {
+        const incomingId = msg.musicaId || msg.titulo || null;
         updateLobbySongTitle(msg.titulo);
+        if (typeof msg.letra === 'string') {
+          applyLyricsText(msg.letra);
+        }
+        if (incomingId && incomingId !== currentSongId) {
+          stopPlayback(false);
+          audioBuffer = null;
+          updateTimeDisplay(0);
+          if (selectedVoice) {
+            setAudioProgress(0, true);
+            setPlaybackStatus('Preparando áudio da nova música...', 'waiting');
+          } else {
+            setAudioProgress(0, false);
+          }
+        }
         break;
+      }
 
       case 'VOZ_RECUSADA':
       case 'VOZ_OCUPADA':
@@ -638,7 +705,19 @@
       }
 
       case 'HEARTBEAT':
-        handleHeartbeat(msg.tempoAtual);
+        if (msg.tocando !== false) {
+          handleHeartbeat(msg.tempoAtual);
+        }
+        if (
+          selectedVoice &&
+          msg.musicaAtualId &&
+          msg.musicaAtualId !== currentSongId &&
+          msg.musicaAtualId !== loadingSongId &&
+          msg.musicaAtualId !== lastRequestedSongId
+        ) {
+          lastRequestedSongId = msg.musicaAtualId;
+          sendToHost({ acao: 'SOLICITAR_MUSICA' });
+        }
         break;
 
       default:
