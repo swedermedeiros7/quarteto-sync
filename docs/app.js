@@ -17,6 +17,8 @@
   const screenStage = document.getElementById('screen-stage');
   const connectionStatusEl = document.getElementById('connection-status');
   const connectionStatusText = connectionStatusEl.querySelector('.status-text');
+  const lobbySongBanner = document.getElementById('lobby-song-banner');
+  const lobbySongTitleEl = document.getElementById('lobby-song-title');
   const voiceCards = Array.from(document.querySelectorAll('.voice-card'));
 
   const activeVoiceBadge = document.getElementById('active-voice-badge');
@@ -97,6 +99,17 @@
     connectionStatusEl.classList.remove('status-connecting', 'status-connected', 'status-error');
     connectionStatusEl.classList.add(`status-${state}`);
     connectionStatusText.textContent = text;
+  }
+
+  function updateLobbySongTitle(titulo) {
+    const cleanTitle = typeof titulo === 'string' ? titulo.trim() : '';
+    if (cleanTitle) {
+      lobbySongTitleEl.textContent = cleanTitle;
+      lobbySongBanner.classList.remove('is-waiting');
+    } else {
+      lobbySongTitleEl.textContent = 'Aguardando o diretor selecionar a música...';
+      lobbySongBanner.classList.add('is-waiting');
+    }
   }
 
   function setPlaybackStatus(message, state = 'waiting') {
@@ -362,6 +375,7 @@
     const letra = typeof songMsg.letra === 'string' ? songMsg.letra : '';
     const audioUrl = songMsg.audioUrl || (selectedVoice && songMsg.audios && songMsg.audios[selectedVoice]);
 
+    updateLobbySongTitle(songMsg.titulo);
     songTitleEl.textContent = titulo;
     if (letra.trim()) {
       lyricsTextEl.textContent = letra;
@@ -561,7 +575,15 @@
       renderVoiceCards();
     }
 
+    if ('musicaAtualTitulo' in msg) {
+      updateLobbySongTitle(msg.musicaAtualTitulo);
+    }
+
     switch (acao) {
+      case 'MUSICA_SELECIONADA':
+        updateLobbySongTitle(msg.titulo);
+        break;
+
       case 'VOZ_RECUSADA':
       case 'VOZ_OCUPADA':
         if (selectedVoice && (!msg.voz || msg.voz === selectedVoice)) {

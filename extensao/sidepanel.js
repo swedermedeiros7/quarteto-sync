@@ -267,6 +267,14 @@
     });
   }
 
+  function buildVoiceStatePayload() {
+    return {
+      acao: 'ESTADO_VOZES',
+      vozesOcupadas: { ...vozesOcupadas },
+      musicaAtualTitulo: selectedSong ? selectedSong.titulo : null,
+    };
+  }
+
   function broadcastCurrentSongToSingers() {
     if (!selectedSong) return;
     for (const [peerId, conn] of connections.entries()) {
@@ -305,7 +313,7 @@
         releaseVoiceOfPeer(conn.peer);
         vozesOcupadas[voz] = conn.peer;
         renderSemaphore();
-        broadcast({ acao: 'ESTADO_VOZES', vozesOcupadas: { ...vozesOcupadas } });
+        broadcast(buildVoiceStatePayload());
 
         if (selectedSong) {
           sendSongToPeer(conn, voz, selectedSong);
@@ -316,7 +324,7 @@
       case 'LIBERAR_VOZ':
         if (releaseVoiceOfPeer(conn.peer)) {
           renderSemaphore();
-          broadcast({ acao: 'ESTADO_VOZES', vozesOcupadas: { ...vozesOcupadas } });
+          broadcast(buildVoiceStatePayload());
         }
         break;
 
@@ -332,7 +340,7 @@
     const released = releaseVoiceOfPeer(conn.peer);
     renderSemaphore();
     if (released) {
-      broadcast({ acao: 'ESTADO_VOZES', vozesOcupadas: { ...vozesOcupadas } });
+      broadcast(buildVoiceStatePayload());
     }
   }
 
@@ -366,7 +374,7 @@
       conn.on('open', () => {
         connections.set(conn.peer, conn);
         renderSemaphore();
-        conn.send({ acao: 'ESTADO_VOZES', vozesOcupadas: { ...vozesOcupadas } });
+        conn.send(buildVoiceStatePayload());
       });
 
       conn.on('data', (data) => handlePeerMessage(conn, data));
@@ -868,6 +876,7 @@
 
     currentSongNameEl.textContent = musica.titulo || 'Música sem título';
     renderSongsList();
+    broadcast({ acao: 'MUSICA_SELECIONADA', titulo: musica.titulo || null });
     broadcastCurrentSongToSingers();
 
     const playbackRel = musica.audios && musica.audios.playback;
