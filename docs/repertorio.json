@@ -16,5 +16,17 @@
         "tempo": 58.5
       }
     ]
+  },
+  {
+    "id": "musica_1796486297",
+    "titulo": "Tocou-me - playback",
+    "letra": "Eu estava tão sozinho\nMe sentia só, sem luz\nQuando meu Jesus tocou-me\nE agora tudo mudou pra mim\n\nTocou-me, oh, tocou-me\nE tão feliz agora sou\nAlgo lindo aconteceu\nTocou-me e me transformou\n\nDesde que encontrei, meu mestre\nSinto paz, prazer sem-par\nMeus louvores ergo a Cristo\nA Cristo Seu nome a todos vou proclamar\n\nOh, tocou-me, oh tocou-me, tocou-me\nE tão feliz agora sou\nAlgo lindo aconteceu\nTocou-me, livre agora sou",
+    "audios": {
+      "playback": "audios/musica_1796486297_playback.mp3",
+      "tenor1": "audios/musica_1796486297_tenor1.mp3",
+      "tenor2": "audios/musica_1796486297_tenor2.mp3",
+      "baritono": "audios/musica_1796486297_baritono.mp3",
+      "baixo": "audios/musica_1796486297_baixo.mp3"
+    }
   }
 ]
