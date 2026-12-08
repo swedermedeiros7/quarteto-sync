@@ -42,6 +42,12 @@
   const btnReset = document.getElementById('btn-reset');
   const pcVolumeSlider = document.getElementById('pc-volume-slider');
   const pcVolumeValueEl = document.getElementById('pc-volume-value');
+  const alignSection = document.getElementById('align-section');
+  const alignStatusEl = document.getElementById('align-status');
+  const btnAutoAlign = document.getElementById('btn-auto-align');
+  const btnSaveOffsets = document.getElementById('btn-save-offsets');
+  const alignFeedbackEl = document.getElementById('align-feedback');
+  const offsetRows = Array.from(document.querySelectorAll('.offset-row'));
   const markersStatusEl = document.getElementById('markers-status');
   const markersListEl = document.getElementById('markers-list');
   const formMarker = document.getElementById('form-marker');
@@ -131,6 +137,9 @@
   let lastCapturedFormatted = '';
   let lastCapturedSeconds = null;
   let isSavingMarkers = false;
+  let currentOffsets = { tenor1: 0, tenor2: 0, baritono: 0, baixo: 0 };
+  let isAutoAligning = false;
+  let isSavingOffsets = false;
   let editingSongId = null;
   let editingOriginalLinks = null;
   let isDeletingSong = false;
@@ -518,6 +527,7 @@
       id: selectedSong.id,
       titulo: selectedSong.titulo || '',
       letra: selectedSong.letra || '',
+      offsets: buildOffsetsPayload(),
       audios: {
         playback: audios.playback ? buildAudioUrl(audios.playback) : '',
         tenor1: audios.tenor1 ? buildAudioUrl(audios.tenor1) : '',
@@ -530,12 +540,17 @@
 
   function buildSongPayloadForVoice(voz, musica, seqNum = null) {
     const audios = musica.audios || {};
+    const voiceOffset = typeof currentOffsets[voz] === 'number' && Number.isFinite(currentOffsets[voz])
+      ? currentOffsets[voz]
+      : 0;
     const payload = {
       acao: 'CARREGAR_MUSICA',
       musicaId: musica.id,
       titulo: musica.titulo,
       letra: musica.letra || '',
       audioUrl: buildAudioUrl(audios[voz]),
+      voiceOffset,
+      offsets: buildOffsetsPayload(),
       audios: {
         playback: audios.playback ? buildAudioUrl(audios.playback) : '',
         tenor1: audios.tenor1 ? buildAudioUrl(audios.tenor1) : '',
@@ -1055,7 +1070,7 @@
     countdownRafId = requestAnimationFrame(() => renderCountdownLoop(targetTimestamp));
   }
 
-  function startSyncedPlayback(customOffset = null) {
+  async function startSyncedPlayback(customOffset = null) {
     if (!playbackBuffer) return;
 
     const pendingVoices = getPendingVoicesForCurrentSong();
@@ -1067,6 +1082,12 @@
     }
 
     ensureAudioContext();
+    if (audioContext.state === 'suspended') {
+      try {
+        await audioContext.resume();
+      } catch (_) {}
+      if (!playbackBuffer) return;
+    }
 
     if (typeof customOffset === 'number' && Number.isFinite(customOffset)) {
       tempoAtualSegundos = Math.min(playbackBuffer.duration, Math.max(0, customOffset));
@@ -1118,9 +1139,15 @@
     updatePlaybackTimerLoop();
   }
 
-  function jumpSyncedPlayback(targetOffsetSec, leadMs = 300) {
+  async function jumpSyncedPlayback(targetOffsetSec, leadMs = 300) {
     if (!playbackBuffer) return;
     ensureAudioContext();
+    if (audioContext.state === 'suspended') {
+      try {
+        await audioContext.resume();
+      } catch (_) {}
+      if (!playbackBuffer) return;
+    }
 
     const offsetSegundos = Math.min(playbackBuffer.duration, Math.max(0, Number(targetOffsetSec) || 0));
     if (offsetSegundos >= playbackBuffer.duration - 0.1) {
@@ -1489,12 +1516,366 @@
     }
   }
 
+  // =========================================================
+  // ALINHAMENTO INDIVIDUAL DAS VOZES (OFFSETS DE SINCRONIA)
+  // =========================================================
+  function normalizeOffsetsMap(raw) {
+    const clean = { tenor1: 0, tenor2: 0, baritono: 0, baixo: 0 };
+    if (!raw || typeof raw !== 'object') return clean;
+    for (const voz of VOICES) {
+      const val = Number(raw[voz]);
+      if (Number.isFinite(val)) {
+        clean[voz] = Number(Math.max(-60, Math.min(60, val)).toFixed(2));
+      }
+    }
+    return clean;
+  }
+
+  function buildOffsetsPayload() {
+    return {
+      tenor1: currentOffsets.tenor1 || 0,
+      tenor2: currentOffsets.tenor2 || 0,
+      baritono: currentOffsets.baritono || 0,
+      baixo: currentOffsets.baixo || 0,
+    };
+  }
+
+  function setAlignFeedback(text, state = '') {
+    if (!alignFeedbackEl) return;
+    alignFeedbackEl.textContent = text;
+    alignFeedbackEl.className = 'align-feedback';
+    if (state) {
+      alignFeedbackEl.classList.add(state);
+    }
+  }
+
+  function updateAlignUI() {
+    const hasSong = Boolean(selectedSong);
+    const hasNonZero = VOICES.some((voz) => Math.abs(currentOffsets[voz] || 0) >= 0.005);
+
+    if (alignStatusEl) {
+      if (!hasSong) {
+        alignStatusEl.textContent = '0.00s';
+        alignStatusEl.className = 'muted-tag';
+      } else if (hasNonZero) {
+        const summary = VOICES
+          .filter((voz) => Math.abs(currentOffsets[voz] || 0) >= 0.005)
+          .map((voz) => `${currentOffsets[voz] >= 0 ? '+' : ''}${currentOffsets[voz].toFixed(2)}s`)
+          .slice(0, 2)
+          .join(' / ');
+        alignStatusEl.textContent = summary || 'Ajustado';
+        alignStatusEl.className = 'muted-tag ok';
+      } else {
+        alignStatusEl.textContent = '0.00s';
+        alignStatusEl.className = 'muted-tag';
+      }
+    }
+
+    if (btnAutoAlign) {
+      btnAutoAlign.disabled = !hasSong || !playbackBuffer || isAutoAligning || isSavingOffsets;
+      btnAutoAlign.textContent = isAutoAligning ? '⏳ Analisando...' : '✨ Auto-Alinhar Vozes';
+    }
+    if (btnSaveOffsets) {
+      btnSaveOffsets.disabled = !hasSong || isAutoAligning || isSavingOffsets;
+      btnSaveOffsets.textContent = isSavingOffsets ? '⏳ Salvando...' : '💾 Salvar na Nuvem';
+    }
+
+    for (const row of offsetRows) {
+      const voz = row.dataset.voz;
+      const val = typeof currentOffsets[voz] === 'number' ? currentOffsets[voz] : 0;
+      const input = row.querySelector('.offset-input');
+      const nudges = row.querySelectorAll('.offset-nudge-btn');
+      if (input) {
+        input.disabled = !hasSong || isAutoAligning;
+        if (document.activeElement !== input) {
+          input.value = val.toFixed(2);
+        }
+      }
+      for (const btn of nudges) {
+        btn.disabled = !hasSong || isAutoAligning;
+      }
+    }
+  }
+
+  function setVoiceOffset(voz, rawValue, sendLive = true) {
+    if (!VOICES.includes(voz)) return;
+    const numeric = Number(rawValue);
+    if (!Number.isFinite(numeric)) return;
+
+    const cleanVal = Number(Math.max(-60, Math.min(60, numeric)).toFixed(2));
+    currentOffsets[voz] = cleanVal;
+
+    if (selectedSong) {
+      selectedSong.offsets = buildOffsetsPayload();
+    }
+
+    updateAlignUI();
+
+    if (sendLive && selectedSong) {
+      const entry = vozesConectadas[voz];
+      const conn = entry && entry.peerId ? connections.get(entry.peerId) : null;
+      if (conn && conn.open) {
+        conn.send({
+          acao: 'SET_VOICE_OFFSET',
+          voz,
+          offset: cleanVal,
+          musicaId: selectedSong.id,
+        });
+      }
+    }
+  }
+
+  function zNormalizeArray(arr) {
+    const len = arr.length;
+    const out = new Float32Array(len);
+    if (len === 0) return out;
+
+    let sum = 0;
+    for (let i = 0; i < len; i += 1) {
+      sum += arr[i];
+    }
+    const mean = sum / len;
+
+    let sqSum = 0;
+    for (let i = 0; i < len; i += 1) {
+      const d = arr[i] - mean;
+      out[i] = d;
+      sqSum += d * d;
+    }
+    const std = Math.sqrt(sqSum / len);
+    if (std > 1e-8) {
+      for (let i = 0; i < len; i += 1) {
+        out[i] /= std;
+      }
+    }
+    return out;
+  }
+
+  function computeAudioEnvelope(buffer, frameRate = 100, maxSeconds = 120) {
+    const sampleRate = buffer.sampleRate || 44100;
+    const hop = Math.max(1, Math.floor(sampleRate / frameRate));
+    const maxSamples = Math.min(buffer.length, Math.floor(sampleRate * maxSeconds));
+    const numFrames = Math.floor(maxSamples / hop);
+    if (numFrames < 20) return new Float32Array(0);
+
+    const numChannels = Math.max(1, buffer.numberOfChannels || 1);
+    const channels = [];
+    for (let c = 0; c < numChannels; c += 1) {
+      channels.push(buffer.getChannelData(c));
+    }
+
+    const logRms = new Float32Array(numFrames);
+    for (let f = 0; f < numFrames; f += 1) {
+      const start = f * hop;
+      let energy = 0;
+      for (let s = 0; s < hop; s += 1) {
+        const idx = start + s;
+        let mono = 0;
+        for (let c = 0; c < numChannels; c += 1) {
+          mono += channels[c][idx];
+        }
+        mono /= numChannels;
+        energy += mono * mono;
+      }
+      const rms = Math.sqrt(energy / hop);
+      logRms[f] = Math.log1p(120 * rms);
+    }
+
+    const onset = new Float32Array(numFrames);
+    for (let f = 1; f < numFrames; f += 1) {
+      const diff = logRms[f] - logRms[f - 1];
+      onset[f] = diff > 0 ? diff : 0;
+    }
+
+    const smoothOnset = new Float32Array(numFrames);
+    for (let f = 1; f < numFrames - 1; f += 1) {
+      smoothOnset[f] = (0.25 * onset[f - 1]) + (0.5 * onset[f]) + (0.25 * onset[f + 1]);
+    }
+
+    const normOnset = zNormalizeArray(smoothOnset);
+    const normRms = zNormalizeArray(logRms);
+    const combined = new Float32Array(numFrames);
+    for (let f = 0; f < numFrames; f += 1) {
+      combined[f] = (0.65 * normOnset[f]) + (0.35 * normRms[f]);
+    }
+    return combined;
+  }
+
+  function findBestAlignmentOffsetSec(refEnv, tgtEnv, frameRate = 100, maxShiftSec = 25) {
+    const n = refEnv.length;
+    const m = tgtEnv.length;
+    if (n < 50 || m < 50) return { offsetSec: 0, confidence: 0 };
+
+    const maxLag = Math.min(Math.floor(maxShiftSec * frameRate), Math.max(n, m) - 10);
+    const minOverlap = Math.max(20, Math.min(n, m, Math.floor(15 * frameRate)));
+
+    const corrs = new Float64Array((maxLag * 2) + 1);
+    let bestIdx = maxLag;
+    let bestCorr = -Infinity;
+
+    for (let lag = -maxLag; lag <= maxLag; lag += 1) {
+      const iStart = Math.max(0, -lag);
+      const iEnd = Math.min(n, m - lag);
+      const count = iEnd - iStart;
+      if (count < minOverlap) {
+        corrs[lag + maxLag] = -1;
+        continue;
+      }
+
+      let sumX = 0;
+      let sumY = 0;
+      let sumX2 = 0;
+      let sumY2 = 0;
+      let sumXY = 0;
+      for (let i = iStart; i < iEnd; i += 1) {
+        const x = refEnv[i];
+        const y = tgtEnv[i + lag];
+        sumX += x;
+        sumY += y;
+        sumX2 += x * x;
+        sumY2 += y * y;
+        sumXY += x * y;
+      }
+
+      const num = sumXY - ((sumX * sumY) / count);
+      const varX = Math.max(0, sumX2 - ((sumX * sumX) / count));
+      const varY = Math.max(0, sumY2 - ((sumY * sumY) / count));
+      const denom = Math.sqrt(varX * varY);
+      const r = denom > 1e-8 ? (num / denom) : 0;
+
+      const arrIdx = lag + maxLag;
+      corrs[arrIdx] = r;
+      if (r > bestCorr) {
+        bestCorr = r;
+        bestIdx = arrIdx;
+      }
+    }
+
+    let refinedLag = bestIdx - maxLag;
+    if (bestIdx > 0 && bestIdx < corrs.length - 1) {
+      const y1 = corrs[bestIdx - 1];
+      const y2 = corrs[bestIdx];
+      const y3 = corrs[bestIdx + 1];
+      const denom = y1 - (2 * y2) + y3;
+      if (Math.abs(denom) > 1e-9) {
+        const delta = (0.5 * (y1 - y3)) / denom;
+        if (Math.abs(delta) <= 1) {
+          refinedLag += delta;
+        }
+      }
+    }
+
+    return {
+      offsetSec: Number((refinedLag / frameRate).toFixed(2)),
+      confidence: bestCorr,
+    };
+  }
+
+  async function autoAlignSelectedSong() {
+    if (!selectedSong || !playbackBuffer || isAutoAligning) return;
+
+    ensureAudioContext();
+    const songSnapshot = selectedSong;
+    isAutoAligning = true;
+    updateAlignUI();
+    setAlignFeedback('Baixando e analisando envelopes das 4 vozes...', '');
+
+    try {
+      const refEnv = computeAudioEnvelope(playbackBuffer, 100, 120);
+      const audios = songSnapshot.audios || {};
+      const results = [];
+
+      for (const voz of VOICES) {
+        const relPath = audios[voz];
+        if (!relPath) continue;
+
+        setAlignFeedback(`Analisando ${VOICE_LABELS[voz]}...`, '');
+        const res = await fetch(`${buildAudioUrl(relPath)}?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status} ao baixar ${VOICE_LABELS[voz]}`);
+        }
+        const buf = await res.arrayBuffer();
+        const decoded = await audioContext.decodeAudioData(buf);
+        const tgtEnv = computeAudioEnvelope(decoded, 100, 120);
+        const { offsetSec, confidence } = findBestAlignmentOffsetSec(refEnv, tgtEnv, 100, 25);
+
+        if (selectedSong && selectedSong.id === songSnapshot.id) {
+          setVoiceOffset(voz, offsetSec, true);
+          results.push(`${VOICE_LABELS[voz]}: ${offsetSec >= 0 ? '+' : ''}${offsetSec.toFixed(2)}s (r=${confidence.toFixed(2)})`);
+        }
+      }
+
+      if (results.length > 0) {
+        setAlignFeedback(`Alinhamento calculado: ${results.join(' | ')}. Clique em "Salvar na Nuvem" para gravar.`, 'ok');
+      } else {
+        setAlignFeedback('Nenhuma faixa de voz encontrada nesta música.', 'error');
+      }
+    } catch (err) {
+      console.error('Erro ao auto-alinhar vozes:', err);
+      setAlignFeedback(`Falha no auto-alinhamento (${err.message}).`, 'error');
+    } finally {
+      isAutoAligning = false;
+      updateAlignUI();
+    }
+  }
+
+  async function saveOffsetsToGitHub() {
+    if (!selectedSong || isSavingOffsets) return;
+
+    const parsedRepo = parseRepo(config.githubRepo);
+    if (!config.githubToken || !parsedRepo) {
+      setAlignFeedback('Configure o Token do GitHub em Configurações antes de salvar.', 'error');
+      switchTab('config');
+      return;
+    }
+
+    const targetId = selectedSong.id;
+    const offsetsToSave = buildOffsetsPayload();
+    isSavingOffsets = true;
+    updateAlignUI();
+    setAlignFeedback('Salvando offsets no GitHub...', '');
+
+    try {
+      let updatedIndex = -1;
+      const { nextList } = await mutateRepertorioInGitHub(
+        `chore: salva offsets de sincronia para ${selectedSong.titulo || targetId}`,
+        (remoteList) => {
+          const idx = remoteList.findIndex((item) => item.id === targetId);
+          if (idx === -1) {
+            throw new Error('Música não encontrada no repertório remoto.');
+          }
+          updatedIndex = idx;
+          remoteList[idx] = {
+            ...remoteList[idx],
+            offsets: offsetsToSave,
+          };
+          return remoteList;
+        }
+      );
+
+      repertorio = nextList;
+      if (selectedSong && selectedSong.id === targetId && updatedIndex !== -1) {
+        selectedSong = nextList[updatedIndex];
+        currentOffsets = normalizeOffsetsMap(selectedSong.offsets);
+      }
+      renderSongsList();
+      setAlignFeedback('Offsets salvos na nuvem e sincronizados com o repertório!', 'ok');
+    } catch (err) {
+      console.error('Erro ao salvar offsets no GitHub:', err);
+      setAlignFeedback(`Erro ao salvar no GitHub (${err.message}).`, 'error');
+    } finally {
+      isSavingOffsets = false;
+      updateAlignUI();
+    }
+  }
+
   async function selectSong(musica) {
     const token = ++loadToken;
     tempoAtualSegundos = 0;
     stopLocalPlayback(false);
     playbackBuffer = null;
     selectedSong = musica;
+    currentOffsets = normalizeOffsetsMap(musica.offsets);
 
     for (const voz of VOICES) {
       if (vozesConectadas[voz]) {
@@ -1503,8 +1884,17 @@
     }
 
     updateTransportUI();
+    updateAlignUI();
     renderSemaphore();
     renderMarkers();
+
+    const hasSavedOffsets = musica.offsets && VOICES.some((voz) => Math.abs(Number(musica.offsets[voz]) || 0) >= 0.005);
+    setAlignFeedback(
+      hasSavedOffsets
+        ? 'Offsets carregados desta música. Ajuste fino ao vivo ou clique em Auto-Alinhar.'
+        : 'Nenhum offset salvo (0.00s). Se as vozes iniciarem fora do playback, use Auto-Alinhar Vozes.',
+      hasSavedOffsets ? 'ok' : ''
+    );
 
     currentSongNameEl.textContent = musica.titulo || 'Música sem título';
     renderSongsList();
@@ -1540,6 +1930,7 @@
 
       playbackBuffer = decoded;
       updateTransportUI();
+      updateAlignUI();
       renderMarkers();
       setPlaybackStatus('Playback pronto! Clique em Liberar Som para iniciar.', 'ready');
     } catch (err) {
@@ -2233,6 +2624,35 @@
     fetchLyricsForTitle(inputTitulo.value.trim());
   });
 
+  if (btnAutoAlign) {
+    btnAutoAlign.addEventListener('click', autoAlignSelectedSong);
+  }
+  if (btnSaveOffsets) {
+    btnSaveOffsets.addEventListener('click', saveOffsetsToGitHub);
+  }
+  for (const row of offsetRows) {
+    const voz = row.dataset.voz;
+    const input = row.querySelector('.offset-input');
+    const nudges = row.querySelectorAll('.offset-nudge-btn');
+    for (const btn of nudges) {
+      btn.addEventListener('click', () => {
+        const step = Number(btn.dataset.step) || 0;
+        const next = (currentOffsets[voz] || 0) + step;
+        setVoiceOffset(voz, next, true);
+      });
+    }
+    if (input) {
+      input.addEventListener('change', () => {
+        const parsed = Number(String(input.value).replace(',', '.'));
+        if (Number.isFinite(parsed)) {
+          setVoiceOffset(voz, parsed, true);
+        } else {
+          input.value = (currentOffsets[voz] || 0).toFixed(2);
+        }
+      });
+    }
+  }
+
   btnCancelEdit.addEventListener('click', cancelEditingSong);
   formCadastrar.addEventListener('submit', handleCadastrarSubmit);
   formConfig.addEventListener('submit', saveConfig);
@@ -2265,6 +2685,7 @@
   async function init() {
     updatePcVolume(pcVolumeSlider.value);
     updateTransportUI();
+    updateAlignUI();
     renderMarkers();
     renderSemaphore();
     await loadConfig();

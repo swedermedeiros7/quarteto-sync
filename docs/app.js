@@ -91,11 +91,13 @@
   let pendingLateJoin = null;
   let latestHostPlayback = null;
   let isMutedByDirector = false;
+  let voiceOffset = 0;
 
   let isPlaying = false;
   let pausedOffset = 0;
   let scheduledStartCtxTime = 0;
   let playbackStartCtxTime = 0;
+  let scheduleSeq = 0;
   let timerRafId = null;
   let countdownRafId = null;
   let lastCountdownDigit = null;
@@ -358,6 +360,7 @@
   }
 
   function stopPlayback(resetPending = true, preserveOffset = false) {
+    scheduleSeq += 1;
     cancelCountdownOverlay();
     cancelTimerLoop();
     stopSourceNode();
@@ -377,11 +380,30 @@
     stopPlayback(true, preserveOffset);
   }
 
+  function resolveVoiceOffset(songMsg) {
+    if (!songMsg || typeof songMsg !== 'object') return 0;
+    if (typeof songMsg.voiceOffset === 'number' && Number.isFinite(songMsg.voiceOffset)) {
+      return songMsg.voiceOffset;
+    }
+    if (
+      selectedVoice &&
+      songMsg.offsets &&
+      typeof songMsg.offsets[selectedVoice] === 'number' &&
+      Number.isFinite(songMsg.offsets[selectedVoice])
+    ) {
+      return songMsg.offsets[selectedVoice];
+    }
+    return 0;
+  }
+
   function startBufferAtContextTime(startCtxTime, audioOffsetSec) {
     if (!audioContext || !gainNode || !audioBuffer) return;
 
-    const safeOffset = Math.max(0, audioOffsetSec);
-    if (safeOffset >= audioBuffer.duration) {
+    const safePlaybackOffset = Math.max(0, Number(audioOffsetSec) || 0);
+    const targetVoicePos = safePlaybackOffset + voiceOffset;
+
+    if (targetVoicePos >= audioBuffer.duration) {
+      stopSourceNode();
       isPlaying = false;
       pausedOffset = 0;
       updateTimeDisplay(0);
@@ -396,11 +418,11 @@
     source.connect(gainNode);
 
     currentSource = source;
-    pausedOffset = safeOffset;
+    pausedOffset = safePlaybackOffset;
     scheduledStartCtxTime = startCtxTime;
-    playbackStartCtxTime = startCtxTime - safeOffset;
+    playbackStartCtxTime = startCtxTime - safePlaybackOffset;
     isPlaying = true;
-    updateTimeDisplay(safeOffset);
+    updateTimeDisplay(safePlaybackOffset);
     startTimerLoop();
 
     source.onended = () => {
@@ -414,7 +436,12 @@
       }
     };
 
-    source.start(startCtxTime, safeOffset);
+    if (targetVoicePos < 0) {
+      const waitSec = Math.abs(targetVoicePos);
+      source.start(startCtxTime + waitSec, 0);
+    } else {
+      source.start(startCtxTime, targetVoicePos);
+    }
   }
 
   function renderCountdownTick(targetTimestamp) {
@@ -441,7 +468,7 @@
     countdownRafId = requestAnimationFrame(() => renderCountdownTick(targetTimestamp));
   }
 
-  function schedulePlaybackAt(targetTimestamp, startOffset = 0, showCountdown = true) {
+  async function schedulePlaybackAt(targetTimestamp, startOffset = 0, showCountdown = true) {
     if (typeof targetTimestamp !== 'number') return;
 
     if (!audioContext || !audioBuffer) {
@@ -452,9 +479,15 @@
 
     pendingCountdown = null;
     cancelCountdownOverlay();
+    const myScheduleSeq = ++scheduleSeq;
 
     if (audioContext.state === 'suspended') {
-      audioContext.resume().catch(() => {});
+      try {
+        await audioContext.resume();
+      } catch (_) {}
+      if (myScheduleSeq !== scheduleSeq || !audioContext || !audioBuffer) {
+        return;
+      }
     }
 
     const delayMs = targetTimestamp - getSyncedNow();
@@ -490,7 +523,11 @@
     const localPos = audioContext.currentTime - playbackStartCtxTime;
     const drift = Math.abs(localPos - tempoAtual);
 
-    if (drift > DRIFT_THRESHOLD_SECONDS && tempoAtual >= 0 && tempoAtual < audioBuffer.duration) {
+    if (
+      drift > DRIFT_THRESHOLD_SECONDS &&
+      tempoAtual >= 0 &&
+      (tempoAtual + voiceOffset) < audioBuffer.duration
+    ) {
       startBufferAtContextTime(audioContext.currentTime, tempoAtual);
     }
   }
@@ -502,6 +539,7 @@
     }
 
     if (incomingId && incomingId === loadedMusicaId && audioBuffer) {
+      voiceOffset = resolveVoiceOffset(songMsg);
       if (selectedVoice) {
         sendToHost({
           acao: 'SONG_READY_ACK',
@@ -521,6 +559,7 @@
     loadedMusicaId = null;
     loadingMusicaId = incomingId;
     lastRequestedSongId = null;
+    voiceOffset = resolveVoiceOffset(songMsg);
 
     if (typeof songMsg.muted === 'boolean') {
       setDirectorMute(songMsg.muted);
@@ -609,7 +648,7 @@
             snapshot.currentOffset,
             snapshot.serverTimestamp
           );
-          if (compensated < audioBuffer.duration) {
+          if ((compensated + voiceOffset) < audioBuffer.duration) {
             startBufferAtContextTime(audioContext.currentTime, compensated);
             setPlaybackStatus('▶ Tocando ao vivo sincronizado com o diretor', 'playing');
           }
@@ -733,6 +772,7 @@
     loadingMusicaId = null;
     expectedMusicaId = null;
     audioBuffer = null;
+    voiceOffset = 0;
     setDirectorMute(false);
     selectedVoice = null;
     renderVoiceCards();
@@ -830,6 +870,23 @@
       case 'SET_MUTE':
         setDirectorMute(Boolean(msg.muted));
         break;
+
+      case 'SET_VOICE_OFFSET': {
+        if (msg.voz && selectedVoice && msg.voz !== selectedVoice) break;
+        if (msg.musicaId && loadedMusicaId && msg.musicaId !== loadedMusicaId) break;
+        const newOffset = Number(msg.offset);
+        if (!Number.isFinite(newOffset)) break;
+        if (Math.abs(newOffset - voiceOffset) < 0.0005) break;
+        voiceOffset = newOffset;
+        if (isPlaying && audioContext && audioBuffer) {
+          const currentMasterPos = Math.max(0, audioContext.currentTime - playbackStartCtxTime);
+          startBufferAtContextTime(audioContext.currentTime, currentMasterPos);
+          if (isPlaying) {
+            setPlaybackStatus('▶ Tocando ao vivo sincronizado com o diretor', 'playing');
+          }
+        }
+        break;
+      }
 
       case 'VOZ_RECUSADA':
       case 'VOZ_OCUPADA':
@@ -1013,6 +1070,10 @@
               titulo: dados.titulo || msg.musicaAtualTitulo,
               letra: dados.letra || '',
               audioUrl: dados.audios[selectedVoice],
+              offsets: dados.offsets || null,
+              voiceOffset: (dados.offsets && typeof dados.offsets[selectedVoice] === 'number')
+                ? dados.offsets[selectedVoice]
+                : 0,
               isPlaying: hostPlaying,
               currentOffset: rawOffset,
               serverTimestamp: msg.serverTimestamp,
@@ -1030,6 +1091,22 @@
             stopLocalAudio(false);
           }
           break;
+        }
+
+        const hbDados = msg.musicaAtualDados || msg.musicaAtualPayload;
+        const hbOffsets = (hbDados && hbDados.offsets) || msg.offsets;
+        if (
+          selectedVoice &&
+          hbOffsets &&
+          typeof hbOffsets[selectedVoice] === 'number' &&
+          Number.isFinite(hbOffsets[selectedVoice]) &&
+          Math.abs(hbOffsets[selectedVoice] - voiceOffset) >= 0.001
+        ) {
+          voiceOffset = hbOffsets[selectedVoice];
+          if (isPlaying && audioContext && audioBuffer) {
+            const currentMasterPos = Math.max(0, audioContext.currentTime - playbackStartCtxTime);
+            startBufferAtContextTime(audioContext.currentTime, currentMasterPos);
+          }
         }
 
         // Trava de segurança autoritativa: diretor pausado -> força parada local
@@ -1063,7 +1140,7 @@
             !loadingMusicaId &&
             songMatches &&
             compensatedPos >= 0 &&
-            compensatedPos < audioBuffer.duration
+            (compensatedPos + voiceOffset) < audioBuffer.duration
           ) {
             startBufferAtContextTime(audioContext.currentTime, compensatedPos);
             setPlaybackStatus('▶ Tocando ao vivo sincronizado com o diretor', 'playing');

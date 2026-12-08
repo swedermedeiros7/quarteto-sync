@@ -156,6 +156,73 @@
           </label>
         </div>
 
+        <details id="align-section" class="section-block align-card">
+          <summary class="align-summary">
+            <span>🎛️ Alinhamento das Vozes (Offset)</span>
+            <span id="align-status" class="muted-tag">0.00s</span>
+          </summary>
+
+          <div class="align-body">
+            <div class="align-actions-row">
+              <button type="button" id="btn-auto-align" class="btn-small" disabled>
+                ✨ Auto-Alinhar Vozes
+              </button>
+              <button type="button" id="btn-save-offsets" class="btn-small btn-save-offsets" disabled>
+                💾 Salvar na Nuvem
+              </button>
+            </div>
+            <p id="align-feedback" class="align-feedback">
+              Selecione uma música para ajustar o tempo inicial individual de cada voz em relação ao playback.
+            </p>
+
+            <div class="offset-rows">
+              <div class="offset-row" data-voz="tenor1">
+                <span class="offset-voice-label">1º Tenor</span>
+                <div class="offset-controls">
+                  <button type="button" class="offset-nudge-btn" data-step="-0.5" disabled>-0.5</button>
+                  <button type="button" class="offset-nudge-btn" data-step="-0.05" disabled>-0.05</button>
+                  <input type="number" class="offset-input" step="0.01" value="0.00" aria-label="Offset 1º Tenor em segundos" disabled>
+                  <button type="button" class="offset-nudge-btn" data-step="0.05" disabled>+0.05</button>
+                  <button type="button" class="offset-nudge-btn" data-step="0.5" disabled>+0.5</button>
+                </div>
+              </div>
+
+              <div class="offset-row" data-voz="tenor2">
+                <span class="offset-voice-label">2º Tenor</span>
+                <div class="offset-controls">
+                  <button type="button" class="offset-nudge-btn" data-step="-0.5" disabled>-0.5</button>
+                  <button type="button" class="offset-nudge-btn" data-step="-0.05" disabled>-0.05</button>
+                  <input type="number" class="offset-input" step="0.01" value="0.00" aria-label="Offset 2º Tenor em segundos" disabled>
+                  <button type="button" class="offset-nudge-btn" data-step="0.05" disabled>+0.05</button>
+                  <button type="button" class="offset-nudge-btn" data-step="0.5" disabled>+0.5</button>
+                </div>
+              </div>
+
+              <div class="offset-row" data-voz="baritono">
+                <span class="offset-voice-label">Barítono</span>
+                <div class="offset-controls">
+                  <button type="button" class="offset-nudge-btn" data-step="-0.5" disabled>-0.5</button>
+                  <button type="button" class="offset-nudge-btn" data-step="-0.05" disabled>-0.05</button>
+                  <input type="number" class="offset-input" step="0.01" value="0.00" aria-label="Offset Barítono em segundos" disabled>
+                  <button type="button" class="offset-nudge-btn" data-step="0.05" disabled>+0.05</button>
+                  <button type="button" class="offset-nudge-btn" data-step="0.5" disabled>+0.5</button>
+                </div>
+              </div>
+
+              <div class="offset-row" data-voz="baixo">
+                <span class="offset-voice-label">Baixo</span>
+                <div class="offset-controls">
+                  <button type="button" class="offset-nudge-btn" data-step="-0.5" disabled>-0.5</button>
+                  <button type="button" class="offset-nudge-btn" data-step="-0.05" disabled>-0.05</button>
+                  <input type="number" class="offset-input" step="0.01" value="0.00" aria-label="Offset Baixo em segundos" disabled>
+                  <button type="button" class="offset-nudge-btn" data-step="0.05" disabled>+0.05</button>
+                  <button type="button" class="offset-nudge-btn" data-step="0.5" disabled>+0.5</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </details>
+
         <div id="markers-section" class="section-block markers-card">
           <div class="section-header-row">
             <h2>Trechos / Marcadores</h2>
