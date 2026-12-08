@@ -46,6 +46,12 @@
       "tenor2": "https://youtu.be/Of8gchVCu1Y?si=m5TlO3aYvL9-jw-V",
       "baritono": "https://youtu.be/CY7qDZt3NOw?si=BxtJoGDvyHp02f0D",
       "baixo": "https://youtu.be/9uFdS619tgs?si=D0sXiOBjpnWHWGGy"
+    },
+    "offsets": {
+      "tenor1": -23,
+      "tenor2": -1.14,
+      "baritono": -1.13,
+      "baixo": -0.46
     }
   },
   {
