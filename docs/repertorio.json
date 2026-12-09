@@ -15,7 +15,13 @@
         "nome": "Quem vier a fonte",
         "tempo": 58.5
       }
-    ]
+    ],
+    "offsets": {
+      "tenor1": 0,
+      "tenor2": 0,
+      "baritono": 0,
+      "baixo": 0
+    }
   },
   {
     "id": "musica_1796486297",
@@ -50,8 +56,8 @@
     "offsets": {
       "tenor1": -1.14,
       "tenor2": -1.14,
-      "baritono": -1.13,
-      "baixo": -1.1
+      "baritono": -1.14,
+      "baixo": -1.14
     }
   },
   {
@@ -71,6 +77,12 @@
       "tenor2": "https://youtu.be/W-B6goRAwrI?si=tcPFkHHTEyJqxoxO",
       "baritono": "https://youtu.be/HYsq9gr6Ntw?si=I7hUzmXecB8oAluT",
       "baixo": "https://youtu.be/5_ViRnACgMg?si=gVlmOYTWTzGEtqnS"
+    },
+    "offsets": {
+      "tenor1": 0.4,
+      "tenor2": 0.4,
+      "baritono": 0.4,
+      "baixo": 0.4
     }
   },
   {
