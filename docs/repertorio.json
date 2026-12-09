@@ -46,6 +46,12 @@
       "tenor2": "https://youtu.be/Of8gchVCu1Y?si=m5TlO3aYvL9-jw-V",
       "baritono": "https://youtu.be/CY7qDZt3NOw?si=BxtJoGDvyHp02f0D",
       "baixo": "https://youtu.be/9uFdS619tgs?si=D0sXiOBjpnWHWGGy"
+    },
+    "offsets": {
+      "tenor1": -23,
+      "tenor2": -1.14,
+      "baritono": -1.13,
+      "baixo": -0.46
     }
   },
   {
@@ -65,6 +71,56 @@
       "tenor2": "https://youtu.be/W-B6goRAwrI?si=tcPFkHHTEyJqxoxO",
       "baritono": "https://youtu.be/HYsq9gr6Ntw?si=I7hUzmXecB8oAluT",
       "baixo": "https://youtu.be/5_ViRnACgMg?si=gVlmOYTWTzGEtqnS"
+    }
+  },
+  {
+    "id": "musica_1796773541",
+    "titulo": "Vem, Entrega Tua Vida (Playback)",
+    "letra": "Sara percebeu que havia algo de errado com Abraão\nO seu olhar dizia de sua dor, sua aflição\nUm dia logo bem cedinho sai com Isaque viajar\nNenhum dos dois escondia a angústia e o pesar\nEm casa a mãe sozinha põe-se de joelhos a orar\n\nTrês longos dias se passaram até chegarem ao lugar\nOnde Deus pedia que se erguesse o altar\nDeitando o querido filho, ergue bem alto o punhal\nMas Deus seu nome chama\nAbraão meu servo amado, aqui está o cordeiro\nSeu filho vai pra casa com você\n\nVem, entrega tua vida\nO teu melhor ao Salvador\nVem, submisso e confia nas maravilhas do Senhor\n\nVoltou completar alegria e o coração obedeceu\nMesmo na batalha a confiança não cedeu\nTeríamos também coragem de ser fiéis até o fim\nPor mais louco que pareça, seu amor jamais nos deixa\nSeu sangue nos deu vida, não há razão nenhuma pra temer\n\nVem, entrega tua vida\nO teu melhor ao Salvador\nVem, submisso e confia nas maravilhas do Senhor\n\nVem, entrega tua vida\nO teu melhor ao Salvador\nVem, submisso e confia nas maravilhas do Senhor",
+    "audios": {
+      "playback": "audios/musica_1796773541_playback.mp3",
+      "tenor1": "audios/musica_1796773541_tenor1.mp3",
+      "tenor2": "audios/musica_1796773541_tenor2.mp3",
+      "baritono": "audios/musica_1796773541_baritono.mp3",
+      "baixo": "audios/musica_1796773541_baixo.mp3"
+    },
+    "offsets": {
+      "tenor1": 0.51,
+      "tenor2": 0.51,
+      "baritono": 0.51,
+      "baixo": 0.51
+    },
+    "links": {
+      "playback": "https://youtu.be/7vwpEfbEwhQ?si=U07bIdTsmVgOGZCP",
+      "tenor1": "https://youtu.be/u8BbUTeeGz8?si=n8N9dn4Ve7hWVoYs",
+      "tenor2": "https://youtu.be/HgYHdhvJvRg?si=jBzhXplkYW2AQigC",
+      "baritono": "https://youtu.be/Gr-H-GmlKkI?si=z7AJlqXT70ejXhaw",
+      "baixo": "https://youtu.be/nnwta7m4IJI?si=My5XKNBFkHF2AMeP"
+    }
+  },
+  {
+    "id": "musica_1796775138",
+    "titulo": "O Grande Conflito (Playback)",
+    "letra": "Bem antes que na terra houvesse luz\nUm ser de luz se transformou\nTornou-se em trevaz vindo contra nós\nGrande conflito começou\n\nDe que lado estou, pra onde eu irei\nQuem está em mim e a quem eu seguirei\nEu escolho ser de Deus e então viver\nOu deixo o mal levar-me a morrer\n\nQuando estou em Cristo e Ele está em mim\nDele eu serei fiel até o fim\nEle já lutou por mim, me fez eu ser\nBem mais do que vencedor\n\nEm minhas mãos está a decisão\nSeguir o reino do amor\nE refletir o evangelho em mim\nOu me esfriar e perecer\n\nDe que lado estou, pra onde eu irei?\nQuem está em mim e a quem eu seguirei\nEu escolho ser de Deus e então viver\nOu deixo o mal levar-me a morrer\n\nQuando estou em Cristo e Ele está em mim\nDele eu serei fiel até o fim\nEle já lutou por mim, me fez eu ser\nBem mais do que vencedor\nO Eterno ganhou no fim!",
+    "audios": {
+      "playback": "audios/musica_1796775138_playback.mp3",
+      "tenor1": "audios/musica_1796775138_tenor1.mp3",
+      "tenor2": "audios/musica_1796775138_tenor2.mp3",
+      "baritono": "audios/musica_1796775138_baritono.mp3",
+      "baixo": "audios/musica_1796775138_baixo.mp3"
+    },
+    "offsets": {
+      "tenor1": -9.29,
+      "tenor2": -12.43,
+      "baritono": -6.78,
+      "baixo": -1.39
+    },
+    "links": {
+      "playback": "https://youtu.be/5G4SqZs4vPo?si=RE28eQa0_sV2hbdn",
+      "tenor1": "https://youtu.be/oCwKXmTIxmQ?si=2C6gJQ6XcqUU6yS-",
+      "tenor2": "https://youtu.be/FmAxTL0VxZc?si=tp5oBQ827VKyr5_V",
+      "baritono": "https://youtu.be/KpnbdiCl4MM?si=E82RsVvKpxdYN1aP",
+      "baixo": "https://youtu.be/aSsiu76qXHA?si=-i-R3qKhUI-0dNcF"
     }
   }
 ]
