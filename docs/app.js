@@ -5,6 +5,7 @@
   const DRIFT_THRESHOLD_SECONDS = 0.06;
   const RECONNECT_DELAY_MS = 3000;
   const DEVICE_ID_STORAGE_KEY = 'quarteto_device_id';
+  const AUDIO_CACHE_NAME = 'quarteto-sync-audio-v1';
 
   function getOrCreateDeviceId() {
     try {
@@ -532,6 +533,32 @@
     }
   }
 
+  async function fetchAudioArrayBuffer(audioUrl) {
+    if (typeof caches !== 'undefined') {
+      try {
+        const cache = await caches.open(AUDIO_CACHE_NAME);
+        const cachedResponse = await cache.match(audioUrl);
+        if (cachedResponse && cachedResponse.ok) {
+          return await cachedResponse.arrayBuffer();
+        }
+      } catch (_) {}
+    }
+
+    const response = await fetch(audioUrl);
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    if (typeof caches !== 'undefined') {
+      try {
+        const cache = await caches.open(AUDIO_CACHE_NAME);
+        await cache.put(audioUrl, response.clone());
+      } catch (_) {}
+    }
+
+    return await response.arrayBuffer();
+  }
+
   async function loadSong(songMsg) {
     const incomingId = songMsg.musicaId || songMsg.id || songMsg.titulo || null;
     if (incomingId) {
@@ -607,11 +634,7 @@
     setPlaybackStatus('⏳ Baixando e preparando sua guia de voz...', 'loading');
 
     try {
-      const response = await fetch(audioUrl);
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-      const arrayBuffer = await response.arrayBuffer();
+      const arrayBuffer = await fetchAudioArrayBuffer(audioUrl);
       const decoded = await audioContext.decodeAudioData(arrayBuffer);
 
       if (token !== loadToken) return;

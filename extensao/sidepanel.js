@@ -8,6 +8,10 @@
   const HEARTBEAT_INTERVAL_MS = 1500;
   const VOICE_STALE_TIMEOUT_MS = 7000;
   const WORKFLOW_POLL_MS = 5000;
+  const AUDIO_CACHE_NAME = 'quarteto-sync-audio-v1';
+  const WAVEFORM_WINDOW_SEC = 45;
+  const WAVEFORM_PEAKS_PER_SEC = 200;
+  const WAVEFORM_MAX_AUDIO_SEC = 105;
   const VOICES = ['tenor1', 'tenor2', 'baritono', 'baixo'];
   const VOICE_LABELS = {
     tenor1: '1º Tenor',
@@ -44,10 +48,16 @@
   const pcVolumeValueEl = document.getElementById('pc-volume-value');
   const alignSection = document.getElementById('align-section');
   const alignStatusEl = document.getElementById('align-status');
-  const btnAutoAlign = document.getElementById('btn-auto-align');
+  const alignZoomButtons = Array.from(document.querySelectorAll('.align-zoom-btn'));
+  const alignGuideTimeEl = document.getElementById('align-guide-time');
+  const alignPanRow = document.getElementById('align-pan-row');
+  const alignPanSlider = document.getElementById('align-pan-slider');
+  const alignPanRangeEl = document.getElementById('align-pan-range');
   const btnSaveOffsets = document.getElementById('btn-save-offsets');
   const alignFeedbackEl = document.getElementById('align-feedback');
-  const offsetRows = Array.from(document.querySelectorAll('.offset-row'));
+  const waveformTracksEl = document.getElementById('waveform-tracks');
+  const wavePlaybackCanvas = document.getElementById('wave-playback');
+  const voiceTrackEls = Array.from(document.querySelectorAll('.waveform-track-voice'));
   const markersStatusEl = document.getElementById('markers-status');
   const markersListEl = document.getElementById('markers-list');
   const formMarker = document.getElementById('form-marker');
@@ -138,8 +148,22 @@
   let lastCapturedSeconds = null;
   let isSavingMarkers = false;
   let currentOffsets = { tenor1: 0, tenor2: 0, baritono: 0, baixo: 0 };
-  let isAutoAligning = false;
   let isSavingOffsets = false;
+  let alignZoom = 1;
+  let alignViewStartSec = 0;
+  let alignGuideTimeSec = 0;
+  let alignLoadToken = 0;
+  let isLoadingAlignBuffers = false;
+  let playbackPeaks = null;
+  const voiceBuffers = { tenor1: null, tenor2: null, baritono: null, baixo: null };
+  const voicePeaks = { tenor1: null, tenor2: null, baritono: null, baixo: null };
+  let activeDrag = null;
+  let previewVoice = null;
+  let previewPlaybackSource = null;
+  let previewVoiceSource = null;
+  let previewStartCtxTime = 0;
+  let previewStartMasterSec = 0;
+  let previewRafId = null;
   let editingSongId = null;
   let editingOriginalLinks = null;
   let isDeletingSong = false;
@@ -1097,6 +1121,7 @@
     }
 
     const offsetSegundos = tempoAtualSegundos;
+    stopAlignPreview();
     stopLocalPlayback(true);
     tempoAtualSegundos = offsetSegundos;
 
@@ -1156,6 +1181,7 @@
       return;
     }
 
+    stopAlignPreview();
     stopLocalPlayback(true);
     tempoAtualSegundos = offsetSegundos;
 
@@ -1517,8 +1543,58 @@
   }
 
   // =========================================================
-  // ALINHAMENTO INDIVIDUAL DAS VOZES (OFFSETS DE SINCRONIA)
+  // CACHE DE ÁUDIO E ESTÚDIO VISUAL POR FORMA DE ONDA
   // =========================================================
+  async function fetchAudioArrayBufferCached(audioUrl) {
+    if (typeof caches !== 'undefined') {
+      try {
+        const cache = await caches.open(AUDIO_CACHE_NAME);
+        const cached = await cache.match(audioUrl);
+        if (cached && cached.ok) {
+          return await cached.arrayBuffer();
+        }
+      } catch (_) {}
+    }
+
+    const response = await fetch(audioUrl);
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    if (typeof caches !== 'undefined') {
+      try {
+        const cache = await caches.open(AUDIO_CACHE_NAME);
+        await cache.put(audioUrl, response.clone());
+      } catch (_) {}
+    }
+
+    return await response.arrayBuffer();
+  }
+
+  async function evictSongAudioCache(musica) {
+    if (!musica || typeof caches === 'undefined') return;
+    try {
+      const cache = await caches.open(AUDIO_CACHE_NAME);
+      const relList = musica.audios
+        ? Object.values(musica.audios).filter(Boolean)
+        : [
+            `audios/${musica.id}_playback.webm`,
+            `audios/${musica.id}_tenor1.webm`,
+            `audios/${musica.id}_tenor2.webm`,
+            `audios/${musica.id}_baritono.webm`,
+            `audios/${musica.id}_baixo.webm`,
+            `audios/${musica.id}_playback.mp3`,
+            `audios/${musica.id}_tenor1.mp3`,
+            `audios/${musica.id}_tenor2.mp3`,
+            `audios/${musica.id}_baritono.mp3`,
+            `audios/${musica.id}_baixo.mp3`,
+          ];
+      for (const rel of relList) {
+        await cache.delete(buildAudioUrl(rel));
+      }
+    } catch (_) {}
+  }
+
   function normalizeOffsetsMap(raw) {
     const clean = { tenor1: 0, tenor2: 0, baritono: 0, baixo: 0 };
     if (!raw || typeof raw !== 'object') return clean;
@@ -1540,6 +1616,15 @@
     };
   }
 
+  function formatGuideTime(seconds) {
+    const safe = Math.max(0, Number(seconds) || 0);
+    const mins = Math.floor(safe / 60);
+    const rem = safe - (mins * 60);
+    const whole = Math.floor(rem);
+    const tenths = Math.floor((rem - whole) * 10);
+    return `${String(mins).padStart(2, '0')}:${String(whole).padStart(2, '0')}.${tenths}`;
+  }
+
   function setAlignFeedback(text, state = '') {
     if (!alignFeedbackEl) return;
     alignFeedbackEl.textContent = text;
@@ -1547,6 +1632,15 @@
     if (state) {
       alignFeedbackEl.classList.add(state);
     }
+  }
+
+  function getAlignVisibleSec() {
+    return WAVEFORM_WINDOW_SEC / Math.max(1, alignZoom);
+  }
+
+  function clampAlignViewStart(startSec) {
+    const maxStart = Math.max(0, WAVEFORM_WINDOW_SEC - getAlignVisibleSec());
+    return Math.max(0, Math.min(maxStart, Number(startSec) || 0));
   }
 
   function updateAlignUI() {
@@ -1571,28 +1665,46 @@
       }
     }
 
-    if (btnAutoAlign) {
-      btnAutoAlign.disabled = !hasSong || !playbackBuffer || isAutoAligning || isSavingOffsets;
-      btnAutoAlign.textContent = isAutoAligning ? '⏳ Analisando...' : '✨ Auto-Alinhar Vozes';
-    }
-    if (btnSaveOffsets) {
-      btnSaveOffsets.disabled = !hasSong || isAutoAligning || isSavingOffsets;
-      btnSaveOffsets.textContent = isSavingOffsets ? '⏳ Salvando...' : '💾 Salvar na Nuvem';
+    if (alignGuideTimeEl) {
+      alignGuideTimeEl.textContent = `Guia: ${formatGuideTime(alignGuideTimeSec)}`;
     }
 
-    for (const row of offsetRows) {
-      const voz = row.dataset.voz;
+    const visibleSec = getAlignVisibleSec();
+    const maxStart = Math.max(0, WAVEFORM_WINDOW_SEC - visibleSec);
+    alignViewStartSec = clampAlignViewStart(alignViewStartSec);
+
+    if (alignPanRow && alignPanSlider && alignPanRangeEl) {
+      alignPanRow.hidden = alignZoom <= 1;
+      alignPanSlider.max = String(Number(maxStart.toFixed(2)));
+      alignPanSlider.value = String(Number(alignViewStartSec.toFixed(2)));
+      alignPanRangeEl.textContent = `${formatTime(alignViewStartSec)} – ${formatTime(alignViewStartSec + visibleSec)}`;
+    }
+
+    for (const btn of alignZoomButtons) {
+      btn.classList.toggle('active', Number(btn.dataset.zoom) === alignZoom);
+    }
+
+    if (btnSaveOffsets) {
+      btnSaveOffsets.disabled = !hasSong || isSavingOffsets || isLoadingAlignBuffers;
+      btnSaveOffsets.textContent = isSavingOffsets ? '⏳ Salvando...' : '💾 Salvar Alinhamento';
+    }
+
+    for (const trackEl of voiceTrackEls) {
+      const voz = trackEl.dataset.voz;
       const val = typeof currentOffsets[voz] === 'number' ? currentOffsets[voz] : 0;
-      const input = row.querySelector('.offset-input');
-      const nudges = row.querySelectorAll('.offset-nudge-btn');
-      if (input) {
-        input.disabled = !hasSong || isAutoAligning;
-        if (document.activeElement !== input) {
-          input.value = val.toFixed(2);
-        }
+      const badge = trackEl.querySelector('.waveform-offset-badge');
+      const previewBtn = trackEl.querySelector('.btn-preview-voice');
+      const canPreview = Boolean(hasSong && playbackBuffer && voiceBuffers[voz]);
+      const isPreviewingThis = previewVoice === voz;
+
+      if (badge) {
+        badge.textContent = `${val >= 0 ? '+' : ''}${val.toFixed(2)}s`;
+        badge.classList.toggle('is-adjusted', Math.abs(val) >= 0.005);
       }
-      for (const btn of nudges) {
-        btn.disabled = !hasSong || isAutoAligning;
+      if (previewBtn) {
+        previewBtn.disabled = !canPreview && !isPreviewingThis;
+        previewBtn.classList.toggle('is-playing', isPreviewingThis);
+        previewBtn.textContent = isPreviewingThis ? '⏹️ Parar' : '🎧 Ouvir com Playback';
       }
     }
   }
@@ -1610,6 +1722,7 @@
     }
 
     updateAlignUI();
+    renderAllWaveforms();
 
     if (sendLive && selectedSong) {
       const entry = vozesConectadas[voz];
@@ -1625,38 +1738,16 @@
     }
   }
 
-  function zNormalizeArray(arr) {
-    const len = arr.length;
-    const out = new Float32Array(len);
-    if (len === 0) return out;
-
-    let sum = 0;
-    for (let i = 0; i < len; i += 1) {
-      sum += arr[i];
+  function computeWaveformPeaks(buffer) {
+    if (!buffer || !buffer.length || !buffer.sampleRate) {
+      return new Float32Array(0);
     }
-    const mean = sum / len;
 
-    let sqSum = 0;
-    for (let i = 0; i < len; i += 1) {
-      const d = arr[i] - mean;
-      out[i] = d;
-      sqSum += d * d;
-    }
-    const std = Math.sqrt(sqSum / len);
-    if (std > 1e-8) {
-      for (let i = 0; i < len; i += 1) {
-        out[i] /= std;
-      }
-    }
-    return out;
-  }
-
-  function computeAudioEnvelope(buffer, frameRate = 100, maxSeconds = 120) {
-    const sampleRate = buffer.sampleRate || 44100;
-    const hop = Math.max(1, Math.floor(sampleRate / frameRate));
-    const maxSamples = Math.min(buffer.length, Math.floor(sampleRate * maxSeconds));
-    const numFrames = Math.floor(maxSamples / hop);
-    if (numFrames < 20) return new Float32Array(0);
+    const sampleRate = buffer.sampleRate;
+    const hop = Math.max(1, Math.floor(sampleRate / WAVEFORM_PEAKS_PER_SEC));
+    const maxSamples = Math.min(buffer.length, Math.floor(sampleRate * WAVEFORM_MAX_AUDIO_SEC));
+    const numBins = Math.floor(maxSamples / hop);
+    if (numBins < 1) return new Float32Array(0);
 
     const numChannels = Math.max(1, buffer.numberOfChannels || 1);
     const channels = [];
@@ -1664,158 +1755,373 @@
       channels.push(buffer.getChannelData(c));
     }
 
-    const logRms = new Float32Array(numFrames);
-    for (let f = 0; f < numFrames; f += 1) {
-      const start = f * hop;
-      let energy = 0;
+    const peaks = new Float32Array(numBins);
+    let globalMax = 0;
+    for (let b = 0; b < numBins; b += 1) {
+      const start = b * hop;
+      let binMax = 0;
       for (let s = 0; s < hop; s += 1) {
         const idx = start + s;
         let mono = 0;
         for (let c = 0; c < numChannels; c += 1) {
           mono += channels[c][idx];
         }
-        mono /= numChannels;
-        energy += mono * mono;
-      }
-      const rms = Math.sqrt(energy / hop);
-      logRms[f] = Math.log1p(120 * rms);
-    }
-
-    const onset = new Float32Array(numFrames);
-    for (let f = 1; f < numFrames; f += 1) {
-      const diff = logRms[f] - logRms[f - 1];
-      onset[f] = diff > 0 ? diff : 0;
-    }
-
-    const smoothOnset = new Float32Array(numFrames);
-    for (let f = 1; f < numFrames - 1; f += 1) {
-      smoothOnset[f] = (0.25 * onset[f - 1]) + (0.5 * onset[f]) + (0.25 * onset[f + 1]);
-    }
-
-    const normOnset = zNormalizeArray(smoothOnset);
-    const normRms = zNormalizeArray(logRms);
-    const combined = new Float32Array(numFrames);
-    for (let f = 0; f < numFrames; f += 1) {
-      combined[f] = (0.65 * normOnset[f]) + (0.35 * normRms[f]);
-    }
-    return combined;
-  }
-
-  function findBestAlignmentOffsetSec(refEnv, tgtEnv, frameRate = 100, maxShiftSec = 25) {
-    const n = refEnv.length;
-    const m = tgtEnv.length;
-    if (n < 50 || m < 50) return { offsetSec: 0, confidence: 0 };
-
-    const maxLag = Math.min(Math.floor(maxShiftSec * frameRate), Math.max(n, m) - 10);
-    const minOverlap = Math.max(20, Math.min(n, m, Math.floor(15 * frameRate)));
-
-    const corrs = new Float64Array((maxLag * 2) + 1);
-    let bestIdx = maxLag;
-    let bestCorr = -Infinity;
-
-    for (let lag = -maxLag; lag <= maxLag; lag += 1) {
-      const iStart = Math.max(0, -lag);
-      const iEnd = Math.min(n, m - lag);
-      const count = iEnd - iStart;
-      if (count < minOverlap) {
-        corrs[lag + maxLag] = -1;
-        continue;
-      }
-
-      let sumX = 0;
-      let sumY = 0;
-      let sumX2 = 0;
-      let sumY2 = 0;
-      let sumXY = 0;
-      for (let i = iStart; i < iEnd; i += 1) {
-        const x = refEnv[i];
-        const y = tgtEnv[i + lag];
-        sumX += x;
-        sumY += y;
-        sumX2 += x * x;
-        sumY2 += y * y;
-        sumXY += x * y;
-      }
-
-      const num = sumXY - ((sumX * sumY) / count);
-      const varX = Math.max(0, sumX2 - ((sumX * sumX) / count));
-      const varY = Math.max(0, sumY2 - ((sumY * sumY) / count));
-      const denom = Math.sqrt(varX * varY);
-      const r = denom > 1e-8 ? (num / denom) : 0;
-
-      const arrIdx = lag + maxLag;
-      corrs[arrIdx] = r;
-      if (r > bestCorr) {
-        bestCorr = r;
-        bestIdx = arrIdx;
-      }
-    }
-
-    let refinedLag = bestIdx - maxLag;
-    if (bestIdx > 0 && bestIdx < corrs.length - 1) {
-      const y1 = corrs[bestIdx - 1];
-      const y2 = corrs[bestIdx];
-      const y3 = corrs[bestIdx + 1];
-      const denom = y1 - (2 * y2) + y3;
-      if (Math.abs(denom) > 1e-9) {
-        const delta = (0.5 * (y1 - y3)) / denom;
-        if (Math.abs(delta) <= 1) {
-          refinedLag += delta;
+        const abs = Math.abs(mono / numChannels);
+        if (abs > binMax) {
+          binMax = abs;
         }
       }
+      peaks[b] = binMax;
+      if (binMax > globalMax) {
+        globalMax = binMax;
+      }
     }
 
-    return {
-      offsetSec: Number((refinedLag / frameRate).toFixed(2)),
-      confidence: bestCorr,
-    };
+    if (globalMax > 1e-6) {
+      for (let b = 0; b < numBins; b += 1) {
+        peaks[b] /= globalMax;
+      }
+    }
+
+    return peaks;
   }
 
-  async function autoAlignSelectedSong() {
-    if (!selectedSong || !playbackBuffer || isAutoAligning) return;
+  function getPreviewMasterPosition() {
+    if (!previewVoice || !audioContext || !playbackBuffer) return null;
+    const elapsed = Math.max(0, audioContext.currentTime - previewStartCtxTime);
+    return previewStartMasterSec + elapsed;
+  }
 
-    ensureAudioContext();
-    const songSnapshot = selectedSong;
-    isAutoAligning = true;
+  function drawWaveformCanvas(canvas, peaks, options = {}) {
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const cssWidth = Math.floor(rect.width);
+    const cssHeight = Math.floor(rect.height || canvas.height || 46);
+    if (cssWidth <= 0 || cssHeight <= 0) return;
+
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const targetW = Math.floor(cssWidth * dpr);
+    const targetH = Math.floor(cssHeight * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    // Background
+    ctx.fillStyle = '#0b1220';
+    ctx.fillRect(0, 0, cssWidth, cssHeight);
+
+    const visibleSec = getAlignVisibleSec();
+    const viewStart = alignViewStartSec;
+    const voiceOffset = Number(options.voiceOffset) || 0;
+    const waveColor = options.color || '#22d3ee';
+    const isMaster = Boolean(options.isMaster);
+    const midY = cssHeight / 2;
+
+    // Pre-roll shading when sampleTime < 0 on voice tracks
+    if (!isMaster && voiceOffset < 0) {
+      const zeroMasterTime = -voiceOffset;
+      if (zeroMasterTime > viewStart) {
+        const endRatio = Math.min(1, (zeroMasterTime - viewStart) / visibleSec);
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.12)';
+        ctx.fillRect(0, 0, Math.ceil(endRatio * cssWidth), cssHeight);
+      }
+    }
+
+    // Time gridlines
+    const stepSec = alignZoom >= 4 ? 1 : (alignZoom >= 2 ? 2 : 5);
+    const firstTick = Math.ceil(viewStart / stepSec) * stepSec;
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+    ctx.lineWidth = 1;
+    ctx.font = '600 9px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.72)';
+
+    for (let t = firstTick; t <= viewStart + visibleSec + 0.001; t += stepSec) {
+      const x = ((t - viewStart) / visibleSec) * cssWidth;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, cssHeight);
+      ctx.stroke();
+      if (isMaster && x < cssWidth - 24) {
+        ctx.fillText(formatTime(t), x + 3, 10);
+      }
+    }
+
+    // Center axis
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+    ctx.beginPath();
+    ctx.moveTo(0, midY);
+    ctx.lineTo(cssWidth, midY);
+    ctx.stroke();
+
+    // Waveform bars
+    if (peaks && peaks.length > 0) {
+      const secPerPx = visibleSec / cssWidth;
+      const halfAmp = Math.max(4, (cssHeight / 2) - 4);
+      ctx.fillStyle = waveColor;
+
+      for (let x = 0; x < cssWidth; x += 1) {
+        const masterTime = viewStart + (x * secPerPx);
+        const sampleTimeStart = masterTime + voiceOffset;
+        const sampleTimeEnd = sampleTimeStart + secPerPx;
+        if (sampleTimeEnd < 0) continue;
+
+        const binStart = Math.max(0, Math.floor(sampleTimeStart * WAVEFORM_PEAKS_PER_SEC));
+        const binEnd = Math.min(peaks.length - 1, Math.floor(sampleTimeEnd * WAVEFORM_PEAKS_PER_SEC));
+        if (binStart >= peaks.length || binEnd < 0) continue;
+
+        let peak = 0;
+        for (let b = binStart; b <= binEnd; b += 1) {
+          if (peaks[b] > peak) {
+            peak = peaks[b];
+          }
+        }
+        const barH = Math.max(1.5, peak * halfAmp);
+        ctx.fillRect(x, midY - barH, 1, barH * 2);
+      }
+    } else {
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.5)';
+      ctx.font = '600 11px "Segoe UI", system-ui, sans-serif';
+      const label = selectedSong ? 'Aguardando decodificação do áudio...' : 'Nenhuma música selecionada';
+      ctx.fillText(label, 8, midY + 4);
+    }
+
+    // Red vertical guide line
+    const guideRel = (alignGuideTimeSec - viewStart) / visibleSec;
+    if (guideRel >= 0 && guideRel <= 1) {
+      const gx = guideRel * cssWidth;
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(gx, 0);
+      ctx.lineTo(gx, cssHeight);
+      ctx.stroke();
+    }
+
+    // Active preview playhead line
+    const previewPos = getPreviewMasterPosition();
+    if (previewPos !== null) {
+      const playRel = (previewPos - viewStart) / visibleSec;
+      if (playRel >= 0 && playRel <= 1) {
+        const px = playRel * cssWidth;
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(px, 0);
+        ctx.lineTo(px, cssHeight);
+        ctx.stroke();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  function renderAllWaveforms() {
+    drawWaveformCanvas(wavePlaybackCanvas, playbackPeaks, {
+      isMaster: true,
+      color: '#38bdf8',
+      voiceOffset: 0,
+    });
+
+    for (const trackEl of voiceTrackEls) {
+      const voz = trackEl.dataset.voz;
+      const canvas = trackEl.querySelector('.waveform-canvas-voice');
+      drawWaveformCanvas(canvas, voicePeaks[voz], {
+        isMaster: false,
+        color: '#2dd4bf',
+        voiceOffset: currentOffsets[voz] || 0,
+      });
+    }
+  }
+
+  function setAlignZoom(nextZoom) {
+    alignZoom = Math.max(1, Math.min(4, Number(nextZoom) || 1));
+    alignViewStartSec = clampAlignViewStart(alignGuideTimeSec - (getAlignVisibleSec() / 2));
     updateAlignUI();
-    setAlignFeedback('Baixando e analisando envelopes das 4 vozes...', '');
+    renderAllWaveforms();
+  }
+
+  function stopAlignPreview() {
+    if (previewRafId !== null) {
+      cancelAnimationFrame(previewRafId);
+      previewRafId = null;
+    }
+    if (previewPlaybackSource) {
+      try {
+        previewPlaybackSource.onended = null;
+        previewPlaybackSource.stop();
+        previewPlaybackSource.disconnect();
+      } catch (_) {}
+      previewPlaybackSource = null;
+    }
+    if (previewVoiceSource) {
+      try {
+        previewVoiceSource.onended = null;
+        previewVoiceSource.stop();
+        previewVoiceSource.disconnect();
+      } catch (_) {}
+      previewVoiceSource = null;
+    }
+    previewVoice = null;
+    updateAlignUI();
+    renderAllWaveforms();
+  }
+
+  function updatePreviewLoop() {
+    if (!previewVoice || !audioContext || !playbackBuffer) return;
+    renderAllWaveforms();
+    previewRafId = requestAnimationFrame(updatePreviewLoop);
+  }
+
+  async function startAlignPreview(voz) {
+    if (!VOICES.includes(voz) || !selectedSong) return;
+
+    if (isPlaying) {
+      setAlignFeedback('Pause o ensaio ao vivo antes de usar a pré-escuta local no PC.', 'error');
+      return;
+    }
+
+    if (!playbackBuffer || !voiceBuffers[voz]) {
+      setAlignFeedback('Aguarde o carregamento das ondas desta voz para ouvir.', '');
+      return;
+    }
+
+    stopAlignPreview();
+    ensureAudioContext();
+    if (audioContext.state === 'suspended') {
+      try {
+        await audioContext.resume();
+      } catch (_) {}
+    }
+
+    if (!playbackBuffer || !voiceBuffers[voz] || isPlaying) return;
+
+    const startMasterSec = Math.max(0, Math.min(playbackBuffer.duration - 0.1, alignGuideTimeSec));
+    const offset = currentOffsets[voz] || 0;
+    const voicePos = startMasterSec + offset;
+
+    const pbGain = audioContext.createGain();
+    pbGain.gain.value = 0.65 * currentVolume;
+    pbGain.connect(audioContext.destination);
+
+    const pbSrc = audioContext.createBufferSource();
+    pbSrc.buffer = playbackBuffer;
+    pbSrc.connect(pbGain);
+
+    const vGain = audioContext.createGain();
+    vGain.gain.value = 0.95 * currentVolume;
+    vGain.connect(audioContext.destination);
+
+    const vSrc = audioContext.createBufferSource();
+    vSrc.buffer = voiceBuffers[voz];
+    vSrc.connect(vGain);
+
+    const startCtx = audioContext.currentTime + 0.04;
+    previewVoice = voz;
+    previewPlaybackSource = pbSrc;
+    previewVoiceSource = vSrc;
+    previewStartCtxTime = startCtx;
+    previewStartMasterSec = startMasterSec;
+
+    pbSrc.onended = () => {
+      if (previewPlaybackSource === pbSrc) {
+        stopAlignPreview();
+      }
+    };
+
+    pbSrc.start(startCtx, startMasterSec);
+    if (voicePos < 0) {
+      vSrc.start(startCtx + Math.abs(voicePos), 0);
+    } else if (voicePos < voiceBuffers[voz].duration) {
+      vSrc.start(startCtx, voicePos);
+    }
+
+    updateAlignUI();
+    updatePreviewLoop();
+    setAlignFeedback(
+      `Pré-escuta: Playback + ${VOICE_LABELS[voz]} a partir de ${formatGuideTime(startMasterSec)} (offset ${offset >= 0 ? '+' : ''}${offset.toFixed(2)}s).`,
+      ''
+    );
+  }
+
+  function clearAlignStudioState() {
+    stopAlignPreview();
+    alignLoadToken += 1;
+    isLoadingAlignBuffers = false;
+    activeDrag = null;
+    playbackPeaks = null;
+    for (const voz of VOICES) {
+      voiceBuffers[voz] = null;
+      voicePeaks[voz] = null;
+    }
+    alignGuideTimeSec = 0;
+    alignViewStartSec = 0;
+    updateAlignUI();
+    renderAllWaveforms();
+  }
+
+  async function loadAlignStudioBuffers(targetSong = selectedSong) {
+    if (!targetSong || !alignSection || !alignSection.open) return;
+
+    if (playbackBuffer && !playbackPeaks) {
+      playbackPeaks = computeWaveformPeaks(playbackBuffer);
+      renderAllWaveforms();
+    }
+
+    const missingVoices = VOICES.filter(
+      (voz) => !voiceBuffers[voz] && targetSong.audios && targetSong.audios[voz]
+    );
+    if (missingVoices.length === 0) {
+      updateAlignUI();
+      renderAllWaveforms();
+      return;
+    }
+
+    const token = ++alignLoadToken;
+    isLoadingAlignBuffers = true;
+    ensureAudioContext();
+    updateAlignUI();
 
     try {
-      const refEnv = computeAudioEnvelope(playbackBuffer, 100, 120);
-      const audios = songSnapshot.audios || {};
-      const results = [];
+      for (const voz of missingVoices) {
+        if (token !== alignLoadToken || !selectedSong || selectedSong.id !== targetSong.id) return;
+        setAlignFeedback(`Baixando e desenhando onda de ${VOICE_LABELS[voz]}...`, '');
 
-      for (const voz of VOICES) {
-        const relPath = audios[voz];
-        if (!relPath) continue;
+        const url = buildAudioUrl(targetSong.audios[voz]);
+        const arrayBuf = await fetchAudioArrayBufferCached(url);
+        const decoded = await audioContext.decodeAudioData(arrayBuf);
 
-        setAlignFeedback(`Analisando ${VOICE_LABELS[voz]}...`, '');
-        const res = await fetch(`${buildAudioUrl(relPath)}?t=${Date.now()}`, { cache: 'no-store' });
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status} ao baixar ${VOICE_LABELS[voz]}`);
-        }
-        const buf = await res.arrayBuffer();
-        const decoded = await audioContext.decodeAudioData(buf);
-        const tgtEnv = computeAudioEnvelope(decoded, 100, 120);
-        const { offsetSec, confidence } = findBestAlignmentOffsetSec(refEnv, tgtEnv, 100, 25);
+        if (token !== alignLoadToken || !selectedSong || selectedSong.id !== targetSong.id) return;
 
-        if (selectedSong && selectedSong.id === songSnapshot.id) {
-          setVoiceOffset(voz, offsetSec, true);
-          results.push(`${VOICE_LABELS[voz]}: ${offsetSec >= 0 ? '+' : ''}${offsetSec.toFixed(2)}s (r=${confidence.toFixed(2)})`);
-        }
+        voiceBuffers[voz] = decoded;
+        voicePeaks[voz] = computeWaveformPeaks(decoded);
+        updateAlignUI();
+        renderAllWaveforms();
       }
 
-      if (results.length > 0) {
-        setAlignFeedback(`Alinhamento calculado: ${results.join(' | ')}. Clique em "Salvar na Nuvem" para gravar.`, 'ok');
-      } else {
-        setAlignFeedback('Nenhuma faixa de voz encontrada nesta música.', 'error');
+      if (token === alignLoadToken && selectedSong && selectedSong.id === targetSong.id) {
+        setAlignFeedback(
+          'Arraste qualquer onda de voz para esquerda/direita até alinhar os picos com o Playback azul acima, ou ouça no PC.',
+          'ok'
+        );
       }
     } catch (err) {
-      console.error('Erro ao auto-alinhar vozes:', err);
-      setAlignFeedback(`Falha no auto-alinhamento (${err.message}).`, 'error');
+      if (token === alignLoadToken) {
+        console.error('Erro ao carregar ondas de alinhamento:', err);
+        setAlignFeedback(`Falha ao carregar faixas de voz (${err.message}).`, 'error');
+      }
     } finally {
-      isAutoAligning = false;
-      updateAlignUI();
+      if (token === alignLoadToken) {
+        isLoadingAlignBuffers = false;
+        updateAlignUI();
+        renderAllWaveforms();
+      }
     }
   }
 
@@ -1833,7 +2139,7 @@
     const offsetsToSave = buildOffsetsPayload();
     isSavingOffsets = true;
     updateAlignUI();
-    setAlignFeedback('Salvando offsets no GitHub...', '');
+    setAlignFeedback('Salvando alinhamento no GitHub...', '');
 
     try {
       let updatedIndex = -1;
@@ -1858,8 +2164,11 @@
         selectedSong = nextList[updatedIndex];
         currentOffsets = normalizeOffsetsMap(selectedSong.offsets);
       }
+      for (const voz of VOICES) {
+        setVoiceOffset(voz, currentOffsets[voz], true);
+      }
       renderSongsList();
-      setAlignFeedback('Offsets salvos na nuvem e sincronizados com o repertório!', 'ok');
+      setAlignFeedback('Alinhamento salvo na nuvem e sincronizado com o repertório!', 'ok');
     } catch (err) {
       console.error('Erro ao salvar offsets no GitHub:', err);
       setAlignFeedback(`Erro ao salvar no GitHub (${err.message}).`, 'error');
@@ -1872,8 +2181,10 @@
   async function selectSong(musica) {
     const token = ++loadToken;
     tempoAtualSegundos = 0;
+    stopAlignPreview();
     stopLocalPlayback(false);
     playbackBuffer = null;
+    clearAlignStudioState();
     selectedSong = musica;
     currentOffsets = normalizeOffsetsMap(musica.offsets);
 
@@ -1885,14 +2196,15 @@
 
     updateTransportUI();
     updateAlignUI();
+    renderAllWaveforms();
     renderSemaphore();
     renderMarkers();
 
     const hasSavedOffsets = musica.offsets && VOICES.some((voz) => Math.abs(Number(musica.offsets[voz]) || 0) >= 0.005);
     setAlignFeedback(
       hasSavedOffsets
-        ? 'Offsets carregados desta música. Ajuste fino ao vivo ou clique em Auto-Alinhar.'
-        : 'Nenhum offset salvo (0.00s). Se as vozes iniciarem fora do playback, use Auto-Alinhar Vozes.',
+        ? 'Offsets salvos carregados. Expanda para visualizar as ondas ou ajustar.'
+        : 'Expanda este painel para baixar as ondas das vozes e alinhar arrastando.',
       hasSavedOffsets ? 'ok' : ''
     );
 
@@ -1917,22 +2229,22 @@
     setPlaybackStatus('Carregando playback no PC e enviando aos cantores...', '');
 
     try {
-      const response = await fetch(`${buildAudioUrl(playbackRel)}?t=${Date.now()}`, {
-        cache: 'no-store',
-      });
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-      const arrayBuffer = await response.arrayBuffer();
+      const arrayBuffer = await fetchAudioArrayBufferCached(buildAudioUrl(playbackRel));
       const decoded = await audioContext.decodeAudioData(arrayBuffer);
 
       if (token !== loadToken) return;
 
       playbackBuffer = decoded;
+      playbackPeaks = computeWaveformPeaks(decoded);
       updateTransportUI();
       updateAlignUI();
+      renderAllWaveforms();
       renderMarkers();
       setPlaybackStatus('Playback pronto! Clique em Liberar Som para iniciar.', 'ready');
+
+      if (alignSection && alignSection.open) {
+        loadAlignStudioBuffers(musica);
+      }
     } catch (err) {
       if (token !== loadToken) return;
       console.error('Erro ao carregar playback:', err);
@@ -2033,11 +2345,14 @@
       repertorio = nextList;
 
       if (selectedSong && selectedSong.id === musica.id) {
+        stopAlignPreview();
         stopLocalPlayback(false);
         playbackBuffer = null;
         selectedSong = null;
+        clearAlignStudioState();
         currentSongNameEl.textContent = 'Nenhuma música selecionada';
         updateTransportUI();
+        updateAlignUI();
         renderMarkers();
         setPlaybackStatus('Selecione uma música no repertório abaixo.', '');
         broadcast(buildVoiceStatePayload());
@@ -2047,12 +2362,18 @@
         cancelEditingSong();
       }
 
+      await evictSongAudioCache(musica);
       renderSongsList();
-      songsStatusEl.textContent = 'Removendo áudios MP3 do repositório...';
+      songsStatusEl.textContent = 'Removendo arquivos de áudio do repositório...';
 
       const audioPaths = musica.audios
-        ? Object.values(musica.audios).map((rel) => `docs/${String(rel).replace(/^\/+/, '')}`)
+        ? Object.values(musica.audios).filter(Boolean).map((rel) => `docs/${String(rel).replace(/^\/+/, '')}`)
         : [
+            `docs/audios/${musica.id}_playback.webm`,
+            `docs/audios/${musica.id}_tenor1.webm`,
+            `docs/audios/${musica.id}_tenor2.webm`,
+            `docs/audios/${musica.id}_baritono.webm`,
+            `docs/audios/${musica.id}_baixo.webm`,
             `docs/audios/${musica.id}_playback.mp3`,
             `docs/audios/${musica.id}_tenor1.mp3`,
             `docs/audios/${musica.id}_tenor2.mp3`,
@@ -2286,6 +2607,10 @@
             run.html_url
           );
           if (wasEditing) {
+            const editedSong = repertorio.find((item) => item.id === editingSongId);
+            if (editedSong) {
+              evictSongAudioCache(editedSong);
+            }
             cancelEditingSong();
           } else {
             formCadastrar.reset();
@@ -2624,33 +2949,122 @@
     fetchLyricsForTitle(inputTitulo.value.trim());
   });
 
-  if (btnAutoAlign) {
-    btnAutoAlign.addEventListener('click', autoAlignSelectedSong);
+  if (alignSection) {
+    alignSection.addEventListener('toggle', () => {
+      if (alignSection.open) {
+        requestAnimationFrame(() => {
+          updateAlignUI();
+          renderAllWaveforms();
+          if (selectedSong) {
+            loadAlignStudioBuffers(selectedSong);
+          }
+        });
+      } else {
+        stopAlignPreview();
+      }
+    });
   }
+
+  for (const zoomBtn of alignZoomButtons) {
+    zoomBtn.addEventListener('click', () => {
+      setAlignZoom(Number(zoomBtn.dataset.zoom) || 1);
+    });
+  }
+
+  if (alignPanSlider) {
+    alignPanSlider.addEventListener('input', () => {
+      alignViewStartSec = clampAlignViewStart(Number(alignPanSlider.value) || 0);
+      updateAlignUI();
+      renderAllWaveforms();
+    });
+  }
+
   if (btnSaveOffsets) {
     btnSaveOffsets.addEventListener('click', saveOffsetsToGitHub);
   }
-  for (const row of offsetRows) {
-    const voz = row.dataset.voz;
-    const input = row.querySelector('.offset-input');
-    const nudges = row.querySelectorAll('.offset-nudge-btn');
-    for (const btn of nudges) {
-      btn.addEventListener('click', () => {
-        const step = Number(btn.dataset.step) || 0;
-        const next = (currentOffsets[voz] || 0) + step;
-        setVoiceOffset(voz, next, true);
-      });
-    }
-    if (input) {
-      input.addEventListener('change', () => {
-        const parsed = Number(String(input.value).replace(',', '.'));
-        if (Number.isFinite(parsed)) {
-          setVoiceOffset(voz, parsed, true);
+
+  if (wavePlaybackCanvas) {
+    wavePlaybackCanvas.addEventListener('pointerdown', (event) => {
+      if (!selectedSong) return;
+      const rect = wavePlaybackCanvas.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+      const clickedSec = alignViewStartSec + (ratio * getAlignVisibleSec());
+      alignGuideTimeSec = Number(Math.max(0, Math.min(WAVEFORM_WINDOW_SEC, clickedSec)).toFixed(2));
+      updateAlignUI();
+      renderAllWaveforms();
+      if (previewVoice) {
+        startAlignPreview(previewVoice);
+      }
+    });
+  }
+
+  for (const trackEl of voiceTrackEls) {
+    const voz = trackEl.dataset.voz;
+    const previewBtn = trackEl.querySelector('.btn-preview-voice');
+    const canvas = trackEl.querySelector('.waveform-canvas-voice');
+
+    if (previewBtn) {
+      previewBtn.addEventListener('click', () => {
+        if (previewVoice === voz) {
+          stopAlignPreview();
         } else {
-          input.value = (currentOffsets[voz] || 0).toFixed(2);
+          startAlignPreview(voz);
         }
       });
     }
+
+    if (canvas) {
+      canvas.addEventListener('pointerdown', (event) => {
+        if (!selectedSong || !voicePeaks[voz]) return;
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        activeDrag = {
+          voz,
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startOffset: currentOffsets[voz] || 0,
+          width: rect.width,
+        };
+        canvas.classList.add('is-dragging');
+        try {
+          canvas.setPointerCapture(event.pointerId);
+        } catch (_) {}
+      });
+
+      canvas.addEventListener('pointermove', (event) => {
+        if (!activeDrag || activeDrag.voz !== voz || activeDrag.pointerId !== event.pointerId) return;
+        const deltaX = event.clientX - activeDrag.startX;
+        const pxPerSec = activeDrag.width / getAlignVisibleSec();
+        const nextOffset = activeDrag.startOffset - (deltaX / pxPerSec);
+        setVoiceOffset(voz, nextOffset, false);
+      });
+
+      const finishDrag = (event) => {
+        if (!activeDrag || activeDrag.voz !== voz || activeDrag.pointerId !== event.pointerId) return;
+        activeDrag = null;
+        canvas.classList.remove('is-dragging');
+        try {
+          canvas.releasePointerCapture(event.pointerId);
+        } catch (_) {}
+        setVoiceOffset(voz, currentOffsets[voz], true);
+        if (previewVoice === voz) {
+          startAlignPreview(voz);
+        }
+      };
+
+      canvas.addEventListener('pointerup', finishDrag);
+      canvas.addEventListener('pointercancel', finishDrag);
+    }
+  }
+
+  if (waveformTracksEl && typeof ResizeObserver !== 'undefined') {
+    const alignResizeObserver = new ResizeObserver(() => {
+      if (alignSection && alignSection.open) {
+        renderAllWaveforms();
+      }
+    });
+    alignResizeObserver.observe(waveformTracksEl);
   }
 
   btnCancelEdit.addEventListener('click', cancelEditingSong);
@@ -2674,6 +3088,7 @@
       clearTimeout(redundantSongTimer);
       redundantSongTimer = null;
     }
+    stopAlignPreview();
     stopLocalPlayback();
     if (peer) {
       try {
@@ -2686,6 +3101,7 @@
     updatePcVolume(pcVolumeSlider.value);
     updateTransportUI();
     updateAlignUI();
+    renderAllWaveforms();
     renderMarkers();
     renderSemaphore();
     await loadConfig();

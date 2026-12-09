@@ -63,7 +63,6 @@ jobs:
             sudo curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp
             sudo chmod a+rx /usr/local/bin/yt-dlp
           }
-          python3 -m pip install --break-system-packages -U numpy || true
           yt-dlp --version
           "$HOME/.deno/bin/deno" --version
           ffmpeg -version | head -n 1
@@ -101,16 +100,29 @@ jobs:
           baixar_audio() {
             local voz="$1"
             local url="$2"
-            local destino="docs/audios/${MUSICA_ID}_${voz}.mp3"
+            local destino="docs/audios/${MUSICA_ID}_${voz}.webm"
 
-            rm -f "$destino"
+            rm -f "$destino" "docs/audios/${MUSICA_ID}_${voz}.mp3" /tmp/${MUSICA_ID}_${voz}.*
             yt-dlp --no-playlist \
               --force-overwrites \
               --cookies /tmp/cookies.txt \
-              -x --audio-format mp3 --audio-quality 64K \
-              --postprocessor-args "ffmpeg:-ac 1" \
-              -o "docs/audios/${MUSICA_ID}_${voz}.%(ext)s" \
+              -f "bestaudio[ext=webm]/bestaudio" \
+              -o "/tmp/${MUSICA_ID}_${voz}.%(ext)s" \
               "$url"
+
+            local src
+            src=$(ls -1 /tmp/${MUSICA_ID}_${voz}.* 2>/dev/null | head -n 1 || true)
+            if [ -z "$src" ] || [ ! -s "$src" ]; then
+              echo "Erro: download de ${voz} falhou ou gerou arquivo vazio." >&2
+              exit 1
+            fi
+
+            if [ "${src##*.}" = "webm" ]; then
+              mv "$src" "$destino"
+            else
+              ffmpeg -y -i "$src" -vn -ac 1 -c:a libopus -b:a 48k "$destino"
+              rm -f "$src"
+            fi
 
             if [ ! -s "$destino" ]; then
               echo "Erro: arquivo ${destino} não foi gerado." >&2
@@ -119,9 +131,13 @@ jobs:
           }
 
           baixar_audio "playback" "$URL_PLAYBACK"
+          sleep 2
           baixar_audio "tenor1" "$URL_TENOR1"
+          sleep 2
           baixar_audio "tenor2" "$URL_TENOR2"
+          sleep 2
           baixar_audio "baritono" "$URL_BARITONO"
+          sleep 2
           baixar_audio "baixo" "$URL_BAIXO"
 
       - name: Atualizar docs/repertorio.json
@@ -137,119 +153,30 @@ jobs:
           python3 - <<'EOF'
           import json
           import os
-          import subprocess
           from pathlib import Path
-          import numpy as np
-
-          SAMPLE_RATE = 8000
-          FRAME_RATE = 100
-          HOP = SAMPLE_RATE // FRAME_RATE
-          MAX_SECONDS = 120
-          MAX_SHIFT_SECONDS = 25
-
-          def decode_envelope(mp3_path: Path) -> np.ndarray:
-              if not mp3_path.exists():
-                  return np.empty(0, dtype=np.float64)
-              cmd = [
-                  "ffmpeg", "-v", "error", "-t", str(MAX_SECONDS),
-                  "-i", str(mp3_path), "-ac", "1", "-ar", str(SAMPLE_RATE),
-                  "-f", "f32le", "-"
-              ]
-              raw = subprocess.check_output(cmd)
-              samples = np.frombuffer(raw, dtype=np.float32)
-              num_frames = samples.size // HOP
-              if num_frames < 50:
-                  return np.empty(0, dtype=np.float64)
-              frames = samples[:num_frames * HOP].reshape(num_frames, HOP).astype(np.float64)
-              rms = np.sqrt(np.mean(frames * frames, axis=1))
-              log_rms = np.log1p(120.0 * rms)
-              onset = np.maximum(0.0, np.diff(log_rms, prepend=log_rms[0]))
-              smooth_onset = np.convolve(onset, np.array([0.25, 0.5, 0.25]), mode="same")
-
-              def z_norm(arr: np.ndarray) -> np.ndarray:
-                  std = float(np.std(arr))
-                  if std <= 1e-8:
-                      return np.zeros_like(arr)
-                  return (arr - float(np.mean(arr))) / std
-
-              return 0.65 * z_norm(smooth_onset) + 0.35 * z_norm(log_rms)
-
-          def estimate_offset_seconds(ref_env: np.ndarray, tgt_env: np.ndarray) -> float:
-              n, m = ref_env.size, tgt_env.size
-              if n < 50 or m < 50:
-                  return 0.0
-              max_lag = min(MAX_SHIFT_SECONDS * FRAME_RATE, max(n, m) - 10)
-              min_overlap = max(20, min(n, m, 15 * FRAME_RATE))
-
-              fft_len = 1 << (n + m - 1).bit_length()
-              cc_full = np.fft.irfft(
-                  np.conj(np.fft.rfft(ref_env, n=fft_len)) * np.fft.rfft(tgt_env, n=fft_len),
-                  n=fft_len,
-              )
-
-              px = np.concatenate(([0.0], np.cumsum(ref_env)))
-              px2 = np.concatenate(([0.0], np.cumsum(ref_env * ref_env)))
-              py = np.concatenate(([0.0], np.cumsum(tgt_env)))
-              py2 = np.concatenate(([0.0], np.cumsum(tgt_env * tgt_env)))
-
-              lags = np.arange(-max_lag, max_lag + 1)
-              corrs = np.full(lags.size, -1.0, dtype=np.float64)
-
-              for idx, lag in enumerate(lags):
-                  i_start = max(0, -lag)
-                  i_end = min(n, m - lag)
-                  count = i_end - i_start
-                  if count < min_overlap:
-                      continue
-                  j_start = i_start + lag
-                  j_end = i_end + lag
-
-                  sum_xy = cc_full[lag] if lag >= 0 else cc_full[fft_len + lag]
-                  sum_x = px[i_end] - px[i_start]
-                  sum_y = py[j_end] - py[j_start]
-                  var_x = max(0.0, (px2[i_end] - px2[i_start]) - (sum_x * sum_x) / count)
-                  var_y = max(0.0, (py2[j_end] - py2[j_start]) - (sum_y * sum_y) / count)
-                  denom = float(np.sqrt(var_x * var_y))
-                  corrs[idx] = (sum_xy - (sum_x * sum_y) / count) / denom if denom > 1e-8 else 0.0
-
-              best_idx = int(np.argmax(corrs))
-              refined_lag = float(lags[best_idx])
-              if 0 < best_idx < lags.size - 1:
-                  y1, y2, y3 = corrs[best_idx - 1], corrs[best_idx], corrs[best_idx + 1]
-                  denom = y1 - 2.0 * y2 + y3
-                  if abs(denom) > 1e-9:
-                      delta = 0.5 * (y1 - y3) / denom
-                      if abs(delta) <= 1.0:
-                          refined_lag += delta
-              return round(refined_lag / FRAME_RATE, 2)
 
           repertorio_path = Path("docs/repertorio.json")
           with repertorio_path.open("r", encoding="utf-8") as f:
               repertorio = json.load(f)
 
           musica_id = os.environ["MUSICA_ID"]
-          offsets = {"tenor1": 0.0, "tenor2": 0.0, "baritono": 0.0, "baixo": 0.0}
-          try:
-              ref_env = decode_envelope(Path(f"docs/audios/{musica_id}_playback.mp3"))
-              for voz in ("tenor1", "tenor2", "baritono", "baixo"):
-                  tgt_env = decode_envelope(Path(f"docs/audios/{musica_id}_{voz}.mp3"))
-                  offsets[voz] = estimate_offset_seconds(ref_env, tgt_env)
-              print("Offsets calculados:", offsets)
-          except Exception as exc:
-              print("Aviso ao calcular offsets automaticos (usando 0.0):", exc)
-
           novo_item = {
               "id": musica_id,
               "titulo": os.environ["TITULO"],
               "letra": os.environ["LETRA"],
               "audios": {
-                  "playback": f"audios/{musica_id}_playback.mp3",
-                  "tenor1": f"audios/{musica_id}_tenor1.mp3",
-                  "tenor2": f"audios/{musica_id}_tenor2.mp3",
-                  "baritono": f"audios/{musica_id}_baritono.mp3",
-                  "baixo": f"audios/{musica_id}_baixo.mp3",
+                  "playback": f"audios/{musica_id}_playback.webm",
+                  "tenor1": f"audios/{musica_id}_tenor1.webm",
+                  "tenor2": f"audios/{musica_id}_tenor2.webm",
+                  "baritono": f"audios/{musica_id}_baritono.webm",
+                  "baixo": f"audios/{musica_id}_baixo.webm",
               },
-              "offsets": offsets,
+              "offsets": {
+                  "tenor1": 0,
+                  "tenor2": 0,
+                  "baritono": 0,
+                  "baixo": 0,
+              },
               "links": {
                   "playback": os.environ["URL_PLAYBACK"],
                   "tenor1": os.environ["URL_TENOR1"],
