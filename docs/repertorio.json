@@ -139,7 +139,13 @@
       "tenor2": "https://youtu.be/FmAxTL0VxZc?si=tp5oBQ827VKyr5_V",
       "baritono": "https://youtu.be/KpnbdiCl4MM?si=E82RsVvKpxdYN1aP",
       "baixo": "https://youtu.be/aSsiu76qXHA?si=-i-R3qKhUI-0dNcF"
-    }
+    },
+    "trechos": [
+      {
+        "nome": "De que lado estou...",
+        "tempo": 63
+      }
+    ]
   },
   {
     "id": "musica_1796821872",
