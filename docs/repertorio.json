@@ -15,7 +15,13 @@
         "nome": "Quem vier a fonte",
         "tempo": 58.5
       }
-    ]
+    ],
+    "offsets": {
+      "tenor1": 0,
+      "tenor2": 0,
+      "baritono": 0,
+      "baixo": 0
+    }
   },
   {
     "id": "musica_1796486297",
