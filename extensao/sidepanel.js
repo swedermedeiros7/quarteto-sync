@@ -2239,11 +2239,15 @@
       return;
     }
 
+    const resumePos = previewIsPlaying
+      ? getPreviewMasterPosition()
+      : (previewPausedAtSec !== null ? previewPausedAtSec : null);
+
     let startMasterSec;
     if (typeof customStartSec === 'number' && Number.isFinite(customStartSec)) {
       startMasterSec = customStartSec;
-    } else if (previewVoice === targetVoz && !previewIsPlaying && previewPausedAtSec !== null) {
-      startMasterSec = previewPausedAtSec;
+    } else if (resumePos !== null && resumePos > 0) {
+      startMasterSec = resumePos;
     } else {
       startMasterSec = alignGuideTimeSec;
     }
@@ -2263,7 +2267,7 @@
     const voicePos = startMasterSec + offset;
 
     const visibleSec = getAlignVisibleSec();
-    if (startMasterSec < alignViewStartSec || startMasterSec > alignViewStartSec + (visibleSec * 0.85)) {
+    if (startMasterSec < alignViewStartSec || startMasterSec > alignViewStartSec + visibleSec) {
       alignViewStartSec = clampAlignViewStart(startMasterSec - (visibleSec * 0.15));
     }
 
@@ -3424,7 +3428,6 @@
         }
         if (!previewIsPlaying && previewVoice !== voz) {
           previewVoice = voz;
-          previewPausedAtSec = null;
           updateAlignUI();
         }
         const rect = canvas.getBoundingClientRect();
