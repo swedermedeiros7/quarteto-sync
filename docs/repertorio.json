@@ -115,17 +115,17 @@
     "titulo": "O Grande Conflito (Playback)",
     "letra": "Bem antes que na terra houvesse luz\nUm ser de luz se transformou\nTornou-se em trevaz vindo contra nós\nGrande conflito começou\n\nDe que lado estou, pra onde eu irei\nQuem está em mim e a quem eu seguirei\nEu escolho ser de Deus e então viver\nOu deixo o mal levar-me a morrer\n\nQuando estou em Cristo e Ele está em mim\nDele eu serei fiel até o fim\nEle já lutou por mim, me fez eu ser\nBem mais do que vencedor\n\nEm minhas mãos está a decisão\nSeguir o reino do amor\nE refletir o evangelho em mim\nOu me esfriar e perecer\n\nDe que lado estou, pra onde eu irei?\nQuem está em mim e a quem eu seguirei\nEu escolho ser de Deus e então viver\nOu deixo o mal levar-me a morrer\n\nQuando estou em Cristo e Ele está em mim\nDele eu serei fiel até o fim\nEle já lutou por mim, me fez eu ser\nBem mais do que vencedor\nO Eterno ganhou no fim!",
     "audios": {
-      "playback": "audios/musica_1796775138_playback.mp3",
-      "tenor1": "audios/musica_1796775138_tenor1.mp3",
-      "tenor2": "audios/musica_1796775138_tenor2.mp3",
-      "baritono": "audios/musica_1796775138_baritono.mp3",
-      "baixo": "audios/musica_1796775138_baixo.mp3"
+      "playback": "audios/musica_1796775138_playback.webm",
+      "tenor1": "audios/musica_1796775138_tenor1.webm",
+      "tenor2": "audios/musica_1796775138_tenor2.webm",
+      "baritono": "audios/musica_1796775138_baritono.webm",
+      "baixo": "audios/musica_1796775138_baixo.webm"
     },
     "offsets": {
       "tenor1": -9.29,
-      "tenor2": -12.43,
-      "baritono": -6.78,
-      "baixo": -1.39
+      "tenor2": -12.41,
+      "baritono": -6.76,
+      "baixo": -1.41
     },
     "links": {
       "playback": "https://youtu.be/5G4SqZs4vPo?si=RE28eQa0_sV2hbdn",
