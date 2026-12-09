@@ -65,7 +65,9 @@
   const alignFeedbackEl = document.getElementById('align-feedback');
   const waveformTracksEl = document.getElementById('waveform-tracks');
   const wavePlaybackCanvas = document.getElementById('wave-playback');
+  const badgeFmtPlaybackEl = document.getElementById('badge-fmt-playback');
   const voiceTrackEls = Array.from(document.querySelectorAll('.waveform-track-voice'));
+  const voiceFormatBadgeEls = Array.from(document.querySelectorAll('[data-fmt-voice]'));
   const markersStatusEl = document.getElementById('markers-status');
   const markersListEl = document.getElementById('markers-list');
   const formMarker = document.getElementById('form-marker');
@@ -1641,6 +1643,38 @@
     } catch (_) {}
   }
 
+  function getAudioFormatLabel(audioPath) {
+    if (typeof audioPath !== 'string' || !audioPath.trim()) {
+      return '—';
+    }
+    const cleanPath = audioPath.trim().split(/[?#]/)[0];
+    const match = cleanPath.match(/\.([a-z0-9]+)$/i);
+    return match ? match[1].toUpperCase() : '—';
+  }
+
+  function applyFormatBadgeStyle(el, label) {
+    if (!el) return;
+    el.textContent = label;
+    el.className = 'audio-format-badge';
+    if (label === 'WEBM') {
+      el.classList.add('fmt-webm');
+    } else if (label === 'MP3') {
+      el.classList.add('fmt-mp3');
+    } else if (label !== '—') {
+      el.classList.add('fmt-other');
+    }
+    el.title = label === '—' ? 'Sem áudio' : `Formato do arquivo: ${label}`;
+  }
+
+  function updateAudioFormatBadges(musica = selectedSong) {
+    const audios = musica && musica.audios ? musica.audios : {};
+    applyFormatBadgeStyle(badgeFmtPlaybackEl, getAudioFormatLabel(audios.playback));
+    for (const badgeEl of voiceFormatBadgeEls) {
+      const voz = badgeEl.dataset.fmtVoice;
+      applyFormatBadgeStyle(badgeEl, getAudioFormatLabel(voz ? audios[voz] : ''));
+    }
+  }
+
   function normalizeOffsetsMap(raw) {
     const clean = { tenor1: 0, tenor2: 0, baritono: 0, baixo: 0 };
     if (!raw || typeof raw !== 'object') return clean;
@@ -1731,6 +1765,8 @@
         alignStatusEl.className = 'muted-tag';
       }
     }
+
+    updateAudioFormatBadges();
 
     if (alignGuideTimeEl) {
       alignGuideTimeEl.textContent = `Guia: ${formatGuideTime(alignGuideTimeSec)}`;
@@ -2682,6 +2718,14 @@
       }
       const data = await response.json();
       repertorio = Array.isArray(data) ? data : [];
+
+      if (selectedSong) {
+        const refreshedSong = repertorio.find((item) => item.id === selectedSong.id);
+        if (refreshedSong) {
+          selectedSong = refreshedSong;
+        }
+      }
+      updateAudioFormatBadges();
 
       if (repertorio.length === 0) {
         songsStatusEl.textContent = 'Nenhuma música cadastrada no repertório ainda.';
