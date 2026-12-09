@@ -131,7 +131,11 @@
 
           <div class="align-body">
             <div class="align-preview-transport">
-              <span id="preview-active-voice-label" class="preview-voice-pill">🎧 1º Tenor</span>
+              <div class="preview-status-cluster">
+                <span id="preview-active-voice-label" class="preview-voice-pill">🎧 1º Tenor</span>
+                <span id="preview-current-time" class="preview-time-readout" aria-live="off">00:00.0</span>
+              </div>
+
               <div class="preview-transport-btns" role="group" aria-label="Controles de pré-escuta no computador">
                 <button type="button" id="btn-preview-play" class="btn-studio-transport btn-studio-play" disabled>
                   ▶️ Ouvir
@@ -140,9 +144,16 @@
                   ⏸️ Pausar
                 </button>
                 <button type="button" id="btn-preview-restart" class="btn-studio-transport btn-studio-restart" disabled>
-                  ⏮️ Reiniciar do Início
+                  ⏮️ Início
                 </button>
               </div>
+
+              <label class="align-snippet-control" for="align-saved-snippet-select">
+                <span class="align-snippet-label">🔖 Trecho para Pré-Escuta</span>
+                <select id="align-saved-snippet-select" class="align-snippet-select" disabled>
+                  <option value="">Música completa (00:00)</option>
+                </select>
+              </label>
             </div>
 
             <div class="align-toolbar">
@@ -158,7 +169,14 @@
             </div>
 
             <div class="align-mixer-bar">
-              <label class="align-mixer-control" for="align-vol-playback">
+              <button
+                type="button"
+                id="btn-preview-solo-voice"
+                class="btn-preview-solo"
+                aria-pressed="false"
+                title="Alternar entre somente a voz (a cappella) e Voz + Playback"
+              >🎹 Com Playback</button>
+              <label id="align-mixer-playback-wrap" class="align-mixer-control" for="align-vol-playback">
                 <span class="align-mixer-label">🎹 Playback</span>
                 <input type="range" id="align-vol-playback" min="0" max="1.5" step="0.05" value="1">
                 <span id="align-vol-playback-val" class="align-mixer-val">100%</span>
@@ -207,6 +225,7 @@
                   <div class="waveform-title-group">
                     <span class="waveform-track-title">1º Tenor</span>
                     <span class="audio-format-badge" data-fmt-voice="tenor1">—</span>
+                    <span class="voice-listening-badge" hidden>🔊 OUVINDO AGORA</span>
                   </div>
                   <div class="waveform-track-controls">
                     <div class="voice-offset-editor">
@@ -245,6 +264,7 @@
                   <div class="waveform-title-group">
                     <span class="waveform-track-title">2º Tenor</span>
                     <span class="audio-format-badge" data-fmt-voice="tenor2">—</span>
+                    <span class="voice-listening-badge" hidden>🔊 OUVINDO AGORA</span>
                   </div>
                   <div class="waveform-track-controls">
                     <div class="voice-offset-editor">
@@ -283,6 +303,7 @@
                   <div class="waveform-title-group">
                     <span class="waveform-track-title">Barítono</span>
                     <span class="audio-format-badge" data-fmt-voice="baritono">—</span>
+                    <span class="voice-listening-badge" hidden>🔊 OUVINDO AGORA</span>
                   </div>
                   <div class="waveform-track-controls">
                     <div class="voice-offset-editor">
@@ -321,6 +342,7 @@
                   <div class="waveform-title-group">
                     <span class="waveform-track-title">Baixo</span>
                     <span class="audio-format-badge" data-fmt-voice="baixo">—</span>
+                    <span class="voice-listening-badge" hidden>🔊 OUVINDO AGORA</span>
                   </div>
                   <div class="waveform-track-controls">
                     <div class="voice-offset-editor">
@@ -357,79 +379,85 @@
           </div>
         </details>
 
-        <div class="section-block controls-card controls-card-compact">
-          <div class="scrubber-block">
-            <div class="scrubber-track-wrap">
-              <div id="scrubber-ticks" class="scrubber-ticks" aria-hidden="true"></div>
-              <input
-                type="range"
-                id="playback-scrubber"
-                class="playback-scrubber"
-                min="0"
-                max="100"
-                step="0.1"
-                value="0"
-                disabled
-                aria-label="Posição da música"
-              >
+        <div class="ensaio-bottom-grid">
+          <div class="ensaio-col-left">
+            <div class="section-block controls-card controls-card-compact">
+              <div class="scrubber-block">
+                <div class="scrubber-track-wrap">
+                  <div id="scrubber-ticks" class="scrubber-ticks" aria-hidden="true"></div>
+                  <input
+                    type="range"
+                    id="playback-scrubber"
+                    class="playback-scrubber"
+                    min="0"
+                    max="100"
+                    step="0.1"
+                    value="0"
+                    disabled
+                    aria-label="Posição da música"
+                  >
+                </div>
+                <div class="scrubber-times">
+                  <span id="playback-current-time">00:00</span>
+                  <span id="playback-status" class="playback-status">Selecione uma música no repertório abaixo.</span>
+                  <span id="playback-duration">00:00</span>
+                </div>
+              </div>
+
+              <label class="pc-volume-row" for="pc-volume-slider">
+                <span class="pc-volume-label">Playback PC</span>
+                <input type="range" id="pc-volume-slider" min="0" max="1" step="0.01" value="1">
+                <span id="pc-volume-value" class="pc-volume-value">100%</span>
+              </label>
             </div>
-            <div class="scrubber-times">
-              <span id="playback-current-time">00:00</span>
-              <span id="playback-status" class="playback-status">Selecione uma música no repertório abaixo.</span>
-              <span id="playback-duration">00:00</span>
+
+            <div id="markers-section" class="section-block markers-card">
+              <div class="section-header-row">
+                <h2>Trechos / Marcadores</h2>
+                <span id="markers-status" class="muted-tag"></span>
+              </div>
+
+              <div id="markers-list" class="markers-list">
+                <p class="markers-empty">Selecione uma música para usar marcadores.</p>
+              </div>
+
+              <form id="form-marker" class="marker-form">
+                <input
+                  type="text"
+                  id="input-marker-name"
+                  placeholder="Nome do trecho (ex: Refrão)"
+                  disabled
+                  required
+                >
+                <div class="marker-time-row">
+                  <input
+                    type="text"
+                    id="input-marker-time"
+                    placeholder="MM:SS"
+                    disabled
+                    required
+                  >
+                  <button type="button" id="btn-capture-time" class="btn-small" disabled>
+                    📍 Capturar Tempo Atual
+                  </button>
+                </div>
+                <button type="submit" id="btn-save-marker" class="btn-save-marker" disabled>
+                  💾 Salvar Trecho
+                </button>
+              </form>
             </div>
           </div>
 
-          <label class="pc-volume-row" for="pc-volume-slider">
-            <span class="pc-volume-label">Playback PC</span>
-            <input type="range" id="pc-volume-slider" min="0" max="1" step="0.01" value="1">
-            <span id="pc-volume-value" class="pc-volume-value">100%</span>
-          </label>
-        </div>
-
-        <div id="markers-section" class="section-block markers-card">
-          <div class="section-header-row">
-            <h2>Trechos / Marcadores</h2>
-            <span id="markers-status" class="muted-tag"></span>
-          </div>
-
-          <div id="markers-list" class="markers-list">
-            <p class="markers-empty">Selecione uma música para usar marcadores.</p>
-          </div>
-
-          <form id="form-marker" class="marker-form">
-            <input
-              type="text"
-              id="input-marker-name"
-              placeholder="Nome do trecho (ex: Refrão)"
-              disabled
-              required
-            >
-            <div class="marker-time-row">
-              <input
-                type="text"
-                id="input-marker-time"
-                placeholder="MM:SS"
-                disabled
-                required
-              >
-              <button type="button" id="btn-capture-time" class="btn-small" disabled>
-                📍 Capturar Tempo Atual
-              </button>
+          <div class="ensaio-col-right">
+            <div class="section-block repertorio-block">
+              <div class="section-header-row">
+                <h2>Repertório</h2>
+                <button type="button" id="btn-refresh-songs" class="btn-small">Atualizar</button>
+              </div>
+              <p id="songs-status" class="songs-status">Carregando repertório...</p>
+              <div id="songs-list" class="songs-list"></div>
             </div>
-            <button type="submit" id="btn-save-marker" class="btn-save-marker" disabled>
-              💾 Salvar Trecho
-            </button>
-          </form>
-        </div>
-
-        <div class="section-block repertorio-block">
-          <div class="section-header-row">
-            <h2>Repertório</h2>
-            <button type="button" id="btn-refresh-songs" class="btn-small">Atualizar</button>
           </div>
-          <p id="songs-status" class="songs-status">Carregando repertório...</p>
-          <div id="songs-list" class="songs-list"></div>
         </div>
       </section>
 

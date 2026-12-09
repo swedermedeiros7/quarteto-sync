@@ -49,9 +49,13 @@
   const alignSection = document.getElementById('align-section');
   const alignStatusEl = document.getElementById('align-status');
   const previewActiveVoiceLabelEl = document.getElementById('preview-active-voice-label');
+  const previewCurrentTimeEl = document.getElementById('preview-current-time');
   const btnPreviewPlay = document.getElementById('btn-preview-play');
   const btnPreviewPause = document.getElementById('btn-preview-pause');
   const btnPreviewRestart = document.getElementById('btn-preview-restart');
+  const alignSnippetSelect = document.getElementById('align-saved-snippet-select');
+  const btnPreviewSoloVoice = document.getElementById('btn-preview-solo-voice');
+  const alignMixerPlaybackWrap = document.getElementById('align-mixer-playback-wrap');
   const alignZoomButtons = Array.from(document.querySelectorAll('.align-zoom-btn'));
   const alignGuideTimeEl = document.getElementById('align-guide-time');
   const alignVolPlaybackSlider = document.getElementById('align-vol-playback');
@@ -171,6 +175,8 @@
   let previewVoice = null;
   let previewIsPlaying = false;
   let previewPausedAtSec = null;
+  let previewSoloVoice = false;
+  let selectedAlignSnippetIndex = -1;
   let previewPlaybackVolume = 1.0;
   let previewVoiceVolume = 1.0;
   let previewPlaybackGainNode = null;
@@ -1346,6 +1352,7 @@
     if (!selectedSong) {
       setMarkerFormEnabled(false);
       renderScrubberTicks();
+      renderAlignSnippetSelect();
       const emptyEl = document.createElement('p');
       emptyEl.className = 'markers-empty';
       emptyEl.textContent = 'Selecione uma música para usar marcadores.';
@@ -1355,6 +1362,7 @@
 
     setMarkerFormEnabled(!isSavingMarkers);
     renderScrubberTicks();
+    renderAlignSnippetSelect();
 
     const trechos = Array.isArray(selectedSong.trechos)
       ? [...selectedSong.trechos].sort((a, b) => Number(a.tempo) - Number(b.tempo))
@@ -1788,6 +1796,7 @@
       : (VOICES.find((v) => Boolean(voiceBuffers[v])) || 'tenor1');
     const canStudioPreview = Boolean(hasSong && playbackBuffer && voiceBuffers[activeStudioVoice]);
     const isStudioPaused = !previewIsPlaying && previewPausedAtSec !== null;
+    const activeSnippet = getSelectedAlignSnippet();
 
     if (previewActiveVoiceLabelEl) {
       const voiceLabel = VOICE_LABELS[activeStudioVoice] || activeStudioVoice;
@@ -1795,6 +1804,8 @@
         ? `🎧 ${voiceLabel} • Pausado ${formatGuideTime(previewPausedAtSec)}`
         : `🎧 ${voiceLabel}`;
     }
+
+    updatePreviewTimeDisplay();
 
     if (btnPreviewPlay) {
       btnPreviewPlay.disabled = !canStudioPreview || previewIsPlaying;
@@ -1805,6 +1816,17 @@
     }
     if (btnPreviewRestart) {
       btnPreviewRestart.disabled = !canStudioPreview;
+      btnPreviewRestart.textContent = activeSnippet ? '⏮️ Início do Trecho' : '⏮️ Início';
+    }
+    if (btnPreviewSoloVoice) {
+      btnPreviewSoloVoice.classList.toggle('is-solo', previewSoloVoice);
+      btnPreviewSoloVoice.setAttribute('aria-pressed', previewSoloVoice ? 'true' : 'false');
+      btnPreviewSoloVoice.textContent = previewSoloVoice
+        ? '🎧 Solo (Sem Playback)'
+        : '🎹 Com Playback';
+    }
+    if (alignMixerPlaybackWrap) {
+      alignMixerPlaybackWrap.classList.toggle('is-muted-solo', previewSoloVoice);
     }
 
     for (const trackEl of voiceTrackEls) {
@@ -1815,9 +1837,16 @@
       const previewBtn = trackEl.querySelector('.btn-preview-voice');
       const pauseTrackBtn = trackEl.querySelector('.btn-preview-pause-voice');
       const restartTrackBtn = trackEl.querySelector('.btn-preview-restart-voice');
+      const listeningBadge = trackEl.querySelector('.voice-listening-badge');
       const canPreview = Boolean(hasSong && playbackBuffer && voiceBuffers[voz]);
       const isPlayingThis = previewVoice === voz && previewIsPlaying;
       const isPausedThis = previewVoice === voz && !previewIsPlaying && previewPausedAtSec !== null;
+
+      trackEl.classList.toggle('is-preview-active', isPlayingThis);
+      trackEl.classList.toggle('is-preview-paused', isPausedThis);
+      if (listeningBadge) {
+        listeningBadge.hidden = !isPlayingThis;
+      }
 
       if (manualInput) {
         manualInput.disabled = !hasSong;
@@ -1842,6 +1871,124 @@
       if (restartTrackBtn) {
         restartTrackBtn.disabled = !canPreview;
       }
+    }
+  }
+
+  function getSnippetStartSec(trecho) {
+    if (!trecho || typeof trecho !== 'object') return 0;
+    const raw = typeof trecho.inicio === 'number' ? trecho.inicio : Number(trecho.tempo);
+    return Number.isFinite(raw) && raw >= 0 ? raw : 0;
+  }
+
+  function getSnippetEndSec(trecho) {
+    if (!trecho || typeof trecho !== 'object') return null;
+    const raw = Number(trecho.fim);
+    const start = getSnippetStartSec(trecho);
+    return Number.isFinite(raw) && raw > start ? raw : null;
+  }
+
+  function getSortedSongSnippets(musica = selectedSong) {
+    if (!musica || !Array.isArray(musica.trechos)) return [];
+    return [...musica.trechos].sort((a, b) => getSnippetStartSec(a) - getSnippetStartSec(b));
+  }
+
+  function getSelectedAlignSnippet() {
+    if (selectedAlignSnippetIndex < 0) return null;
+    const list = getSortedSongSnippets();
+    return list[selectedAlignSnippetIndex] || null;
+  }
+
+  function renderAlignSnippetSelect() {
+    if (!alignSnippetSelect) return;
+    const list = getSortedSongSnippets();
+    if (selectedAlignSnippetIndex >= list.length) {
+      selectedAlignSnippetIndex = -1;
+    }
+
+    alignSnippetSelect.innerHTML = '';
+    const fullOpt = document.createElement('option');
+    fullOpt.value = '';
+    fullOpt.textContent = 'Música completa (00:00)';
+    alignSnippetSelect.appendChild(fullOpt);
+
+    list.forEach((trecho, idx) => {
+      const start = getSnippetStartSec(trecho);
+      const end = getSnippetEndSec(trecho);
+      const opt = document.createElement('option');
+      opt.value = String(idx);
+      const rangeStr = end !== null
+        ? `${formatTime(start)}–${formatTime(end)}`
+        : formatTime(start);
+      opt.textContent = `${trecho.nome || `Trecho ${idx + 1}`} (${rangeStr})`;
+      alignSnippetSelect.appendChild(opt);
+    });
+
+    alignSnippetSelect.disabled = !selectedSong;
+    alignSnippetSelect.value = selectedAlignSnippetIndex >= 0 ? String(selectedAlignSnippetIndex) : '';
+  }
+
+  function applyAlignSnippetSelection(rawValue) {
+    const parsedIdx = rawValue === '' || rawValue === null || rawValue === undefined
+      ? -1
+      : Number(rawValue);
+    const list = getSortedSongSnippets();
+    if (Number.isInteger(parsedIdx) && parsedIdx >= 0 && parsedIdx < list.length) {
+      selectedAlignSnippetIndex = parsedIdx;
+    } else {
+      selectedAlignSnippetIndex = -1;
+    }
+
+    const snippet = getSelectedAlignSnippet();
+    const targetStart = snippet ? getSnippetStartSec(snippet) : 0;
+    alignGuideTimeSec = Number(targetStart.toFixed(2));
+    previewPausedAtSec = null;
+    alignViewStartSec = targetStart > 0
+      ? clampAlignViewStart(Math.max(0, targetStart - (getAlignVisibleSec() * 0.12)))
+      : 0;
+
+    syncAlignPanControlsOnly();
+    updateAlignUI();
+    renderAllWaveforms();
+
+    if (previewIsPlaying && previewVoice) {
+      startAlignPreview(previewVoice, targetStart);
+    } else if (snippet) {
+      setAlignFeedback(
+        `Trecho "${snippet.nome || 'Selecionado'}" posicionado em ${formatGuideTime(targetStart)}. Clique em ▶️ Ouvir em qualquer voz para testar.`,
+        ''
+      );
+    }
+  }
+
+  function updatePreviewTimeDisplay() {
+    if (!previewCurrentTimeEl) return;
+    const pos = getPreviewMasterPosition();
+    const displaySec = pos !== null ? pos : alignGuideTimeSec;
+    previewCurrentTimeEl.textContent = formatGuideTime(displaySec);
+  }
+
+  function getEffectivePreviewPlaybackGain() {
+    return previewSoloVoice ? 0 : previewPlaybackVolume;
+  }
+
+  function togglePreviewSoloMode() {
+    previewSoloVoice = !previewSoloVoice;
+    if (previewPlaybackGainNode && audioContext) {
+      const targetGain = getEffectivePreviewPlaybackGain();
+      try {
+        previewPlaybackGainNode.gain.setTargetAtTime(targetGain, audioContext.currentTime, 0.015);
+      } catch (_) {
+        previewPlaybackGainNode.gain.value = targetGain;
+      }
+    }
+    updateAlignUI();
+    if (previewIsPlaying && previewVoice) {
+      setAlignFeedback(
+        previewSoloVoice
+          ? `Modo Solo ativo: ouvindo apenas ${VOICE_LABELS[previewVoice]} (sem Playback).`
+          : `Modo Conjunto ativo: ouvindo Playback + ${VOICE_LABELS[previewVoice]}.`,
+        ''
+      );
     }
   }
 
@@ -1975,6 +2122,34 @@
       }
     }
 
+    // Highlight selected saved snippet region (inicio..fim)
+    const activeSnippet = getSelectedAlignSnippet();
+    if (activeSnippet) {
+      const snipStart = getSnippetStartSec(activeSnippet);
+      const snipEnd = getSnippetEndSec(activeSnippet);
+      if (snipEnd !== null && snipEnd > viewStart && snipStart < viewStart + visibleSec) {
+        const x1 = Math.max(0, ((snipStart - viewStart) / visibleSec) * cssWidth);
+        const x2 = Math.min(cssWidth, ((snipEnd - viewStart) / visibleSec) * cssWidth);
+        if (x2 > x1) {
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.13)';
+          ctx.fillRect(x1, 0, x2 - x1, cssHeight);
+        }
+        const endRel = (snipEnd - viewStart) / visibleSec;
+        if (endRel >= 0 && endRel <= 1) {
+          const ex = endRel * cssWidth;
+          ctx.save();
+          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(ex, 0);
+          ctx.lineTo(ex, cssHeight);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+    }
+
     // Time gridlines
     const stepSec = alignZoom >= 4 ? 1 : (alignZoom >= 2 ? 2 : 5);
     const firstTick = Math.ceil(viewStart / stepSec) * stepSec;
@@ -2043,6 +2218,13 @@
       ctx.moveTo(gx, 0);
       ctx.lineTo(gx, cssHeight);
       ctx.stroke();
+
+      if (isMaster && activeSnippet && activeSnippet.nome) {
+        ctx.fillStyle = '#fca5a5';
+        ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+        const tagX = gx < cssWidth - 90 ? gx + 5 : Math.max(4, gx - 88);
+        ctx.fillText(`🔖 ${activeSnippet.nome}`, tagX, cssHeight - 6);
+      }
     }
 
     // Active preview playhead needle (high-contrast green + white)
@@ -2116,10 +2298,11 @@
         alignVolPlaybackVal.textContent = pctText;
       }
       if (previewPlaybackGainNode && audioContext) {
+        const effectiveGain = getEffectivePreviewPlaybackGain();
         try {
-          previewPlaybackGainNode.gain.setTargetAtTime(val, audioContext.currentTime, 0.015);
+          previewPlaybackGainNode.gain.setTargetAtTime(effectiveGain, audioContext.currentTime, 0.015);
         } catch (_) {
-          previewPlaybackGainNode.gain.value = val;
+          previewPlaybackGainNode.gain.value = effectiveGain;
         }
       }
     } else if (target === 'voice') {
@@ -2218,6 +2401,7 @@
       }
     }
 
+    updatePreviewTimeDisplay();
     renderAllWaveforms();
     previewRafId = requestAnimationFrame(updatePreviewLoop);
   }
@@ -2272,7 +2456,7 @@
     }
 
     const pbGain = audioContext.createGain();
-    pbGain.gain.setValueAtTime(previewPlaybackVolume, audioContext.currentTime);
+    pbGain.gain.setValueAtTime(getEffectivePreviewPlaybackGain(), audioContext.currentTime);
     pbGain.connect(audioContext.destination);
 
     const pbSrc = audioContext.createBufferSource();
@@ -2313,8 +2497,9 @@
 
     updateAlignUI();
     updatePreviewLoop();
+    const modeLabel = previewSoloVoice ? 'Solo (Sem Playback)' : 'Playback + Voz';
     setAlignFeedback(
-      `Pré-escuta: Playback + ${VOICE_LABELS[targetVoz]} a partir de ${formatGuideTime(startMasterSec)} (offset ${offset >= 0 ? '+' : ''}${offset.toFixed(2)}s).`,
+      `Pré-escuta [${modeLabel}]: ${VOICE_LABELS[targetVoz]} a partir de ${formatGuideTime(startMasterSec)} (offset ${offset >= 0 ? '+' : ''}${offset.toFixed(2)}s).`,
       ''
     );
   }
@@ -2324,18 +2509,23 @@
     const targetVoz = (voz && VOICES.includes(voz))
       ? voz
       : (previewVoice || VOICES.find((v) => Boolean(voiceBuffers[v])) || 'tenor1');
+    const snippet = getSelectedAlignSnippet();
+    const targetStart = snippet ? getSnippetStartSec(snippet) : 0;
+
     disconnectPreviewAudioNodes();
     previewVoice = targetVoz;
     previewIsPlaying = false;
     previewPausedAtSec = null;
-    alignGuideTimeSec = 0;
-    alignViewStartSec = 0;
+    alignGuideTimeSec = Number(targetStart.toFixed(2));
+    alignViewStartSec = targetStart > 0
+      ? clampAlignViewStart(Math.max(0, targetStart - (getAlignVisibleSec() * 0.12)))
+      : 0;
     syncAlignPanControlsOnly();
     updateAlignUI();
     renderAllWaveforms();
 
     if (playbackBuffer && voiceBuffers[targetVoz] && !isPlaying) {
-      startAlignPreview(targetVoz, 0);
+      startAlignPreview(targetVoz, targetStart);
     }
   }
 
@@ -2367,6 +2557,8 @@
     }
     alignGuideTimeSec = 0;
     alignViewStartSec = 0;
+    selectedAlignSnippetIndex = -1;
+    renderAlignSnippetSelect();
     updateAlignUI();
     renderAllWaveforms();
   }
@@ -2729,6 +2921,7 @@
           selectedSong = refreshedSong;
         }
       }
+      renderAlignSnippetSelect();
       updateAudioFormatBadges();
 
       if (repertorio.length === 0) {
@@ -3318,6 +3511,16 @@
 
   if (btnPreviewRestart) {
     btnPreviewRestart.addEventListener('click', () => restartAlignPreviewFromStart(previewVoice));
+  }
+
+  if (alignSnippetSelect) {
+    alignSnippetSelect.addEventListener('change', () => {
+      applyAlignSnippetSelection(alignSnippetSelect.value);
+    });
+  }
+
+  if (btnPreviewSoloVoice) {
+    btnPreviewSoloVoice.addEventListener('click', togglePreviewSoloMode);
   }
 
   if (wavePlaybackCanvas) {

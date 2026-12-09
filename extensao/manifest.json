@@ -5,7 +5,8 @@
   "description": "Painel do regente para sincronizar ensaios e cadastrar músicas do quarteto.",
   "permissions": [
     "sidePanel",
-    "storage"
+    "storage",
+    "system.display"
   ],
   "host_permissions": [
     "https://api.github.com/*",
