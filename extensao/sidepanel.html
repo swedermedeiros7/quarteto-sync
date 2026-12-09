@@ -175,6 +175,19 @@
               </button>
             </div>
 
+            <div class="align-mixer-bar">
+              <label class="align-mixer-control" for="align-vol-playback">
+                <span class="align-mixer-label">🎹 Playback</span>
+                <input type="range" id="align-vol-playback" min="0" max="1.5" step="0.05" value="1">
+                <span id="align-vol-playback-val" class="align-mixer-val">100%</span>
+              </label>
+              <label class="align-mixer-control" for="align-vol-voice">
+                <span class="align-mixer-label">🎤 Voz</span>
+                <input type="range" id="align-vol-voice" min="0" max="1.5" step="0.05" value="1">
+                <span id="align-vol-voice-val" class="align-mixer-val">100%</span>
+              </label>
+            </div>
+
             <div id="align-pan-row" class="align-pan-row" hidden>
               <span class="align-pan-label">Janela</span>
               <input
@@ -208,7 +221,25 @@
                 <div class="waveform-track-header">
                   <span class="waveform-track-title">1º Tenor</span>
                   <div class="waveform-track-controls">
-                    <span class="waveform-offset-badge">0.00s</span>
+                    <div class="voice-offset-editor">
+                      <input
+                        type="number"
+                        class="voice-offset-manual"
+                        step="0.01"
+                        min="-60"
+                        max="60"
+                        value="0.00"
+                        aria-label="Deslocamento em segundos de 1º Tenor"
+                        disabled
+                      >
+                      <span class="voice-offset-unit">s</span>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn-apply-all-offset"
+                      title="Aplicar este deslocamento a todas as 4 vozes"
+                      disabled
+                    >📋 Aplicar a todas</button>
                     <button type="button" class="btn-preview-voice" disabled>🎧 Ouvir com Playback</button>
                   </div>
                 </div>
@@ -221,7 +252,25 @@
                 <div class="waveform-track-header">
                   <span class="waveform-track-title">2º Tenor</span>
                   <div class="waveform-track-controls">
-                    <span class="waveform-offset-badge">0.00s</span>
+                    <div class="voice-offset-editor">
+                      <input
+                        type="number"
+                        class="voice-offset-manual"
+                        step="0.01"
+                        min="-60"
+                        max="60"
+                        value="0.00"
+                        aria-label="Deslocamento em segundos de 2º Tenor"
+                        disabled
+                      >
+                      <span class="voice-offset-unit">s</span>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn-apply-all-offset"
+                      title="Aplicar este deslocamento a todas as 4 vozes"
+                      disabled
+                    >📋 Aplicar a todas</button>
                     <button type="button" class="btn-preview-voice" disabled>🎧 Ouvir com Playback</button>
                   </div>
                 </div>
@@ -234,7 +283,25 @@
                 <div class="waveform-track-header">
                   <span class="waveform-track-title">Barítono</span>
                   <div class="waveform-track-controls">
-                    <span class="waveform-offset-badge">0.00s</span>
+                    <div class="voice-offset-editor">
+                      <input
+                        type="number"
+                        class="voice-offset-manual"
+                        step="0.01"
+                        min="-60"
+                        max="60"
+                        value="0.00"
+                        aria-label="Deslocamento em segundos de Barítono"
+                        disabled
+                      >
+                      <span class="voice-offset-unit">s</span>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn-apply-all-offset"
+                      title="Aplicar este deslocamento a todas as 4 vozes"
+                      disabled
+                    >📋 Aplicar a todas</button>
                     <button type="button" class="btn-preview-voice" disabled>🎧 Ouvir com Playback</button>
                   </div>
                 </div>
@@ -247,7 +314,25 @@
                 <div class="waveform-track-header">
                   <span class="waveform-track-title">Baixo</span>
                   <div class="waveform-track-controls">
-                    <span class="waveform-offset-badge">0.00s</span>
+                    <div class="voice-offset-editor">
+                      <input
+                        type="number"
+                        class="voice-offset-manual"
+                        step="0.01"
+                        min="-60"
+                        max="60"
+                        value="0.00"
+                        aria-label="Deslocamento em segundos de Baixo"
+                        disabled
+                      >
+                      <span class="voice-offset-unit">s</span>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn-apply-all-offset"
+                      title="Aplicar este deslocamento a todas as 4 vozes"
+                      disabled
+                    >📋 Aplicar a todas</button>
                     <button type="button" class="btn-preview-voice" disabled>🎧 Ouvir com Playback</button>
                   </div>
                 </div>

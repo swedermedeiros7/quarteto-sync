@@ -711,6 +711,45 @@ body {
   background: rgba(56, 189, 248, 0.24);
 }
 
+.align-mixer-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+
+.align-mixer-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.align-mixer-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.align-mixer-control input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--blue);
+}
+
+.align-mixer-val {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--blue);
+  min-width: 32px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .align-pan-row {
   display: flex;
   align-items: center;
@@ -779,6 +818,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -791,7 +831,73 @@ body {
 .waveform-track-controls {
   display: flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.voice-offset-editor {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 5px 1px 2px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+}
+
+.voice-offset-manual {
+  width: 60px;
+  padding: 2px 4px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.voice-offset-manual:focus {
+  outline: 1px solid var(--blue);
+  border-radius: 4px;
+}
+
+.voice-offset-manual.is-adjusted {
+  color: var(--green);
+}
+
+.voice-offset-manual:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.voice-offset-unit {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.btn-apply-all-offset {
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: rgba(148, 163, 184, 0.1);
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-apply-all-offset:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: var(--blue);
+  color: var(--text);
+}
+
+.btn-apply-all-offset:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .waveform-offset-badge {

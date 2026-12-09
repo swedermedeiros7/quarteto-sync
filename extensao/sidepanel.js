@@ -11,7 +11,7 @@
   const AUDIO_CACHE_NAME = 'quarteto-sync-audio-v1';
   const WAVEFORM_WINDOW_SEC = 45;
   const WAVEFORM_PEAKS_PER_SEC = 200;
-  const WAVEFORM_MAX_AUDIO_SEC = 105;
+  const WAVEFORM_MAX_AUDIO_SEC = 600;
   const VOICES = ['tenor1', 'tenor2', 'baritono', 'baixo'];
   const VOICE_LABELS = {
     tenor1: '1º Tenor',
@@ -50,6 +50,10 @@
   const alignStatusEl = document.getElementById('align-status');
   const alignZoomButtons = Array.from(document.querySelectorAll('.align-zoom-btn'));
   const alignGuideTimeEl = document.getElementById('align-guide-time');
+  const alignVolPlaybackSlider = document.getElementById('align-vol-playback');
+  const alignVolPlaybackVal = document.getElementById('align-vol-playback-val');
+  const alignVolVoiceSlider = document.getElementById('align-vol-voice');
+  const alignVolVoiceVal = document.getElementById('align-vol-voice-val');
   const alignPanRow = document.getElementById('align-pan-row');
   const alignPanSlider = document.getElementById('align-pan-slider');
   const alignPanRangeEl = document.getElementById('align-pan-range');
@@ -159,11 +163,16 @@
   const voicePeaks = { tenor1: null, tenor2: null, baritono: null, baixo: null };
   let activeDrag = null;
   let previewVoice = null;
+  let previewPlaybackVolume = 1.0;
+  let previewVoiceVolume = 1.0;
+  let previewPlaybackGainNode = null;
+  let previewVoiceGainNode = null;
   let previewPlaybackSource = null;
   let previewVoiceSource = null;
   let previewStartCtxTime = 0;
   let previewStartMasterSec = 0;
   let previewRafId = null;
+  let manualPreviewRestartTimer = null;
   let editingSongId = null;
   let editingOriginalLinks = null;
   let isDeletingSong = false;
@@ -1638,9 +1647,30 @@
     return WAVEFORM_WINDOW_SEC / Math.max(1, alignZoom);
   }
 
+  function getAlignTotalDurationSec() {
+    const pbDur = playbackBuffer && Number.isFinite(playbackBuffer.duration)
+      ? playbackBuffer.duration
+      : 0;
+    return Math.max(WAVEFORM_WINDOW_SEC, pbDur);
+  }
+
   function clampAlignViewStart(startSec) {
-    const maxStart = Math.max(0, WAVEFORM_WINDOW_SEC - getAlignVisibleSec());
+    const maxStart = Math.max(0, getAlignTotalDurationSec() - getAlignVisibleSec());
     return Math.max(0, Math.min(maxStart, Number(startSec) || 0));
+  }
+
+  function syncAlignPanControlsOnly() {
+    const visibleSec = getAlignVisibleSec();
+    const totalSec = getAlignTotalDurationSec();
+    const maxStart = Math.max(0, totalSec - visibleSec);
+    alignViewStartSec = clampAlignViewStart(alignViewStartSec);
+
+    if (alignPanRow && alignPanSlider && alignPanRangeEl) {
+      alignPanRow.hidden = maxStart <= 0.1;
+      alignPanSlider.max = String(Number(maxStart.toFixed(2)));
+      alignPanSlider.value = String(Number(alignViewStartSec.toFixed(2)));
+      alignPanRangeEl.textContent = `${formatTime(alignViewStartSec)} – ${formatTime(alignViewStartSec + visibleSec)}`;
+    }
   }
 
   function updateAlignUI() {
@@ -1669,16 +1699,7 @@
       alignGuideTimeEl.textContent = `Guia: ${formatGuideTime(alignGuideTimeSec)}`;
     }
 
-    const visibleSec = getAlignVisibleSec();
-    const maxStart = Math.max(0, WAVEFORM_WINDOW_SEC - visibleSec);
-    alignViewStartSec = clampAlignViewStart(alignViewStartSec);
-
-    if (alignPanRow && alignPanSlider && alignPanRangeEl) {
-      alignPanRow.hidden = alignZoom <= 1;
-      alignPanSlider.max = String(Number(maxStart.toFixed(2)));
-      alignPanSlider.value = String(Number(alignViewStartSec.toFixed(2)));
-      alignPanRangeEl.textContent = `${formatTime(alignViewStartSec)} – ${formatTime(alignViewStartSec + visibleSec)}`;
-    }
+    syncAlignPanControlsOnly();
 
     for (const btn of alignZoomButtons) {
       btn.classList.toggle('active', Number(btn.dataset.zoom) === alignZoom);
@@ -1692,14 +1713,21 @@
     for (const trackEl of voiceTrackEls) {
       const voz = trackEl.dataset.voz;
       const val = typeof currentOffsets[voz] === 'number' ? currentOffsets[voz] : 0;
-      const badge = trackEl.querySelector('.waveform-offset-badge');
+      const manualInput = trackEl.querySelector('.voice-offset-manual');
+      const applyAllBtn = trackEl.querySelector('.btn-apply-all-offset');
       const previewBtn = trackEl.querySelector('.btn-preview-voice');
       const canPreview = Boolean(hasSong && playbackBuffer && voiceBuffers[voz]);
       const isPreviewingThis = previewVoice === voz;
 
-      if (badge) {
-        badge.textContent = `${val >= 0 ? '+' : ''}${val.toFixed(2)}s`;
-        badge.classList.toggle('is-adjusted', Math.abs(val) >= 0.005);
+      if (manualInput) {
+        manualInput.disabled = !hasSong;
+        if (document.activeElement !== manualInput) {
+          manualInput.value = val.toFixed(2);
+        }
+        manualInput.classList.toggle('is-adjusted', Math.abs(val) >= 0.005);
+      }
+      if (applyAllBtn) {
+        applyAllBtn.disabled = !hasSong;
       }
       if (previewBtn) {
         previewBtn.disabled = !canPreview && !isPreviewingThis;
@@ -1904,18 +1932,35 @@
       ctx.stroke();
     }
 
-    // Active preview playhead line
+    // Active preview playhead needle (high-contrast green + white)
     const previewPos = getPreviewMasterPosition();
     if (previewPos !== null) {
       const playRel = (previewPos - viewStart) / visibleSec;
       if (playRel >= 0 && playRel <= 1) {
         const px = playRel * cssWidth;
-        ctx.strokeStyle = '#fde047';
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = '#22c55e';
+        ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(px, 0);
         ctx.lineTo(px, cssHeight);
         ctx.stroke();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(px, 0);
+        ctx.lineTo(px, cssHeight);
+        ctx.stroke();
+
+        if (isMaster) {
+          ctx.fillStyle = '#4ade80';
+          ctx.beginPath();
+          ctx.moveTo(px - 4, 0);
+          ctx.lineTo(px + 4, 0);
+          ctx.lineTo(px, 6);
+          ctx.closePath();
+          ctx.fill();
+        }
       }
     }
 
@@ -1947,7 +1992,43 @@
     renderAllWaveforms();
   }
 
+  function updatePreviewMixerGain(target, rawValue) {
+    const numeric = Number(rawValue);
+    const val = Number.isFinite(numeric) ? Math.max(0, Math.min(1.5, numeric)) : 1.0;
+    const pctText = `${Math.round(val * 100)}%`;
+
+    if (target === 'playback') {
+      previewPlaybackVolume = val;
+      if (alignVolPlaybackVal) {
+        alignVolPlaybackVal.textContent = pctText;
+      }
+      if (previewPlaybackGainNode && audioContext) {
+        try {
+          previewPlaybackGainNode.gain.setTargetAtTime(val, audioContext.currentTime, 0.015);
+        } catch (_) {
+          previewPlaybackGainNode.gain.value = val;
+        }
+      }
+    } else if (target === 'voice') {
+      previewVoiceVolume = val;
+      if (alignVolVoiceVal) {
+        alignVolVoiceVal.textContent = pctText;
+      }
+      if (previewVoiceGainNode && audioContext) {
+        try {
+          previewVoiceGainNode.gain.setTargetAtTime(val, audioContext.currentTime, 0.015);
+        } catch (_) {
+          previewVoiceGainNode.gain.value = val;
+        }
+      }
+    }
+  }
+
   function stopAlignPreview() {
+    if (manualPreviewRestartTimer !== null) {
+      clearTimeout(manualPreviewRestartTimer);
+      manualPreviewRestartTimer = null;
+    }
     if (previewRafId !== null) {
       cancelAnimationFrame(previewRafId);
       previewRafId = null;
@@ -1960,6 +2041,12 @@
       } catch (_) {}
       previewPlaybackSource = null;
     }
+    if (previewPlaybackGainNode) {
+      try {
+        previewPlaybackGainNode.disconnect();
+      } catch (_) {}
+      previewPlaybackGainNode = null;
+    }
     if (previewVoiceSource) {
       try {
         previewVoiceSource.onended = null;
@@ -1968,6 +2055,12 @@
       } catch (_) {}
       previewVoiceSource = null;
     }
+    if (previewVoiceGainNode) {
+      try {
+        previewVoiceGainNode.disconnect();
+      } catch (_) {}
+      previewVoiceGainNode = null;
+    }
     previewVoice = null;
     updateAlignUI();
     renderAllWaveforms();
@@ -1975,6 +2068,20 @@
 
   function updatePreviewLoop() {
     if (!previewVoice || !audioContext || !playbackBuffer) return;
+
+    const previewPos = getPreviewMasterPosition();
+    if (previewPos !== null) {
+      const visibleSec = getAlignVisibleSec();
+      const followThreshold = alignViewStartSec + (visibleSec * 0.65);
+      if (previewPos > followThreshold) {
+        const nextStart = clampAlignViewStart(previewPos - (visibleSec * 0.65));
+        if (Math.abs(nextStart - alignViewStartSec) > 0.001) {
+          alignViewStartSec = nextStart;
+          syncAlignPanControlsOnly();
+        }
+      }
+    }
+
     renderAllWaveforms();
     previewRafId = requestAnimationFrame(updatePreviewLoop);
   }
@@ -2006,8 +2113,13 @@
     const offset = currentOffsets[voz] || 0;
     const voicePos = startMasterSec + offset;
 
+    const visibleSec = getAlignVisibleSec();
+    if (startMasterSec < alignViewStartSec || startMasterSec > alignViewStartSec + (visibleSec * 0.85)) {
+      alignViewStartSec = clampAlignViewStart(startMasterSec - (visibleSec * 0.15));
+    }
+
     const pbGain = audioContext.createGain();
-    pbGain.gain.value = 0.65 * currentVolume;
+    pbGain.gain.setValueAtTime(previewPlaybackVolume, audioContext.currentTime);
     pbGain.connect(audioContext.destination);
 
     const pbSrc = audioContext.createBufferSource();
@@ -2015,7 +2127,7 @@
     pbSrc.connect(pbGain);
 
     const vGain = audioContext.createGain();
-    vGain.gain.value = 0.95 * currentVolume;
+    vGain.gain.setValueAtTime(previewVoiceVolume, audioContext.currentTime);
     vGain.connect(audioContext.destination);
 
     const vSrc = audioContext.createBufferSource();
@@ -2024,6 +2136,8 @@
 
     const startCtx = audioContext.currentTime + 0.04;
     previewVoice = voz;
+    previewPlaybackGainNode = pbGain;
+    previewVoiceGainNode = vGain;
     previewPlaybackSource = pbSrc;
     previewVoiceSource = vSrc;
     previewStartCtxTime = startCtx;
@@ -2047,6 +2161,21 @@
     setAlignFeedback(
       `Pré-escuta: Playback + ${VOICE_LABELS[voz]} a partir de ${formatGuideTime(startMasterSec)} (offset ${offset >= 0 ? '+' : ''}${offset.toFixed(2)}s).`,
       ''
+    );
+  }
+
+  function applyOffsetToAllVoices(sourceVoz) {
+    if (!selectedSong || !VOICES.includes(sourceVoz)) return;
+    const val = typeof currentOffsets[sourceVoz] === 'number' ? currentOffsets[sourceVoz] : 0;
+    for (const voz of VOICES) {
+      setVoiceOffset(voz, val, true);
+    }
+    if (previewVoice) {
+      startAlignPreview(previewVoice);
+    }
+    setAlignFeedback(
+      `Deslocamento ${val >= 0 ? '+' : ''}${val.toFixed(2)}s aplicado a todas as 4 vozes. Clique em "Salvar Alinhamento" para gravar.`,
+      'ok'
     );
   }
 
@@ -2971,6 +3100,18 @@
     });
   }
 
+  if (alignVolPlaybackSlider) {
+    alignVolPlaybackSlider.addEventListener('input', () => {
+      updatePreviewMixerGain('playback', alignVolPlaybackSlider.value);
+    });
+  }
+
+  if (alignVolVoiceSlider) {
+    alignVolVoiceSlider.addEventListener('input', () => {
+      updatePreviewMixerGain('voice', alignVolVoiceSlider.value);
+    });
+  }
+
   if (alignPanSlider) {
     alignPanSlider.addEventListener('input', () => {
       alignViewStartSec = clampAlignViewStart(Number(alignPanSlider.value) || 0);
@@ -2990,7 +3131,8 @@
       if (rect.width <= 0) return;
       const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
       const clickedSec = alignViewStartSec + (ratio * getAlignVisibleSec());
-      alignGuideTimeSec = Number(Math.max(0, Math.min(WAVEFORM_WINDOW_SEC, clickedSec)).toFixed(2));
+      const maxGuide = getAlignTotalDurationSec();
+      alignGuideTimeSec = Number(Math.max(0, Math.min(maxGuide, clickedSec)).toFixed(2));
       updateAlignUI();
       renderAllWaveforms();
       if (previewVoice) {
@@ -3001,8 +3143,61 @@
 
   for (const trackEl of voiceTrackEls) {
     const voz = trackEl.dataset.voz;
+    const manualInput = trackEl.querySelector('.voice-offset-manual');
+    const applyAllBtn = trackEl.querySelector('.btn-apply-all-offset');
     const previewBtn = trackEl.querySelector('.btn-preview-voice');
     const canvas = trackEl.querySelector('.waveform-canvas-voice');
+
+    if (manualInput) {
+      manualInput.addEventListener('input', () => {
+        const raw = String(manualInput.value).trim();
+        if (!raw || raw === '-' || raw === '+' || raw === '.' || raw === '-.' || raw === ',') {
+          return;
+        }
+        const parsed = Number(raw.replace(',', '.'));
+        if (!Number.isFinite(parsed)) return;
+        setVoiceOffset(voz, parsed, true);
+        if (previewVoice === voz) {
+          if (manualPreviewRestartTimer !== null) {
+            clearTimeout(manualPreviewRestartTimer);
+          }
+          manualPreviewRestartTimer = setTimeout(() => {
+            manualPreviewRestartTimer = null;
+            if (previewVoice === voz) {
+              startAlignPreview(voz);
+            }
+          }, 120);
+        }
+      });
+
+      manualInput.addEventListener('change', () => {
+        if (manualPreviewRestartTimer !== null) {
+          clearTimeout(manualPreviewRestartTimer);
+          manualPreviewRestartTimer = null;
+        }
+        const parsed = Number(String(manualInput.value).replace(',', '.'));
+        if (Number.isFinite(parsed)) {
+          setVoiceOffset(voz, parsed, true);
+        }
+        manualInput.value = (currentOffsets[voz] || 0).toFixed(2);
+        if (previewVoice === voz) {
+          startAlignPreview(voz);
+        }
+      });
+
+      manualInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          manualInput.blur();
+        }
+      });
+    }
+
+    if (applyAllBtn) {
+      applyAllBtn.addEventListener('click', () => {
+        applyOffsetToAllVoices(voz);
+      });
+    }
 
     if (previewBtn) {
       previewBtn.addEventListener('click', () => {
@@ -3017,6 +3212,9 @@
     if (canvas) {
       canvas.addEventListener('pointerdown', (event) => {
         if (!selectedSong || !voicePeaks[voz]) return;
+        if (document.activeElement && document.activeElement.classList.contains('voice-offset-manual')) {
+          document.activeElement.blur();
+        }
         const rect = canvas.getBoundingClientRect();
         if (rect.width <= 0) return;
         activeDrag = {
@@ -3099,6 +3297,12 @@
 
   async function init() {
     updatePcVolume(pcVolumeSlider.value);
+    if (alignVolPlaybackSlider) {
+      updatePreviewMixerGain('playback', alignVolPlaybackSlider.value);
+    }
+    if (alignVolVoiceSlider) {
+      updatePreviewMixerGain('voice', alignVolVoiceSlider.value);
+    }
     updateTransportUI();
     updateAlignUI();
     renderAllWaveforms();
