@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Quarteto Sync — Regente</title>
+  <title>Quarteto Sync — Estúdio do Regente</title>
   <link rel="stylesheet" href="sidepanel.css">
   <script src="peerjs.min.js" defer></script>
   <script src="sidepanel.js" defer></script>
@@ -15,7 +15,7 @@
         <span class="brand-mark" aria-hidden="true">♪</span>
         <div>
           <h1>Quarteto Sync</h1>
-          <span class="brand-sub">Painel do Regente</span>
+          <span class="brand-sub">Mesa Digital de Ensaio &amp; Alinhamento</span>
         </div>
       </div>
 
@@ -30,559 +30,599 @@
       </div>
     </header>
 
-    <nav class="tabs" role="tablist" aria-label="Abas do regente">
-      <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="ensaio">
-        Ensaio Ao Vivo
-      </button>
-      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="cadastrar">
-        Cadastrar Música
-      </button>
-      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="config">
-        Configurações
-      </button>
-    </nav>
-
-    <main class="tab-content-area">
-      <!-- ABA 1: ENSAIO AO VIVO -->
-      <section id="tab-ensaio" class="tab-panel" role="tabpanel">
-        <div class="compact-status-strip">
-          <div class="compact-song-group">
-            <strong id="current-song-name" class="compact-song-name" title="Nenhuma música selecionada">
-              Nenhuma música selecionada
-            </strong>
-            <div class="compact-live-actions">
-              <button
-                type="button"
-                id="btn-play"
-                class="btn-play btn-play-compact"
-                disabled
-                title="Liberar som sincronizado para celulares (4, 3, 2, 1)"
-              >▶ Liberar</button>
-              <button
-                type="button"
-                id="btn-pause"
-                class="btn-pause btn-mini-transport"
-                disabled
-                title="Pausar ensaio em todos os aparelhos"
-                aria-label="Pausar todos"
-              >⏸</button>
-              <button
-                type="button"
-                id="btn-reset"
-                class="btn-reset btn-mini-transport"
-                disabled
-                title="Zerar posição para o início (00:00)"
-                aria-label="Zerar para o início"
-              >⏮</button>
-            </div>
+    <main class="dashboard-grid">
+      <!-- COLUNA 1 (ESQUERDA): ENSAIO AO VIVO -->
+      <section id="col-ensaio" class="dashboard-col col-live" aria-label="Ensaio Ao Vivo">
+        <div class="col-header">
+          <h2>⛪ Ensaio Ao Vivo</h2>
+          <div class="col-header-actions">
             <span id="connected-count" class="compact-count-pill" title="Celulares conectados">0/4</span>
-          </div>
-
-          <div class="voices-semaphore voices-semaphore-compact" aria-label="Semáforo das 4 vozes">
-            <div class="voice-light" data-voz="tenor1">
-              <button type="button" class="voice-toggle-btn" title="1º Tenor — Livre (clique para silenciar)">
-                <span class="light-dot" aria-hidden="true"></span>
-                <span class="light-name">1T</span>
-                <span class="voice-ready-badge" hidden></span>
-                <span class="voice-mute-icon" hidden aria-hidden="true">🔇</span>
-              </button>
-              <button type="button" class="voice-release-btn" hidden title="Destravar 1º Tenor" aria-label="Destravar 1º Tenor">×</button>
-            </div>
-
-            <div class="voice-light" data-voz="tenor2">
-              <button type="button" class="voice-toggle-btn" title="2º Tenor — Livre (clique para silenciar)">
-                <span class="light-dot" aria-hidden="true"></span>
-                <span class="light-name">2T</span>
-                <span class="voice-ready-badge" hidden></span>
-                <span class="voice-mute-icon" hidden aria-hidden="true">🔇</span>
-              </button>
-              <button type="button" class="voice-release-btn" hidden title="Destravar 2º Tenor" aria-label="Destravar 2º Tenor">×</button>
-            </div>
-
-            <div class="voice-light" data-voz="baritono">
-              <button type="button" class="voice-toggle-btn" title="Barítono — Livre (clique para silenciar)">
-                <span class="light-dot" aria-hidden="true"></span>
-                <span class="light-name">Bar</span>
-                <span class="voice-ready-badge" hidden></span>
-                <span class="voice-mute-icon" hidden aria-hidden="true">🔇</span>
-              </button>
-              <button type="button" class="voice-release-btn" hidden title="Destravar Barítono" aria-label="Destravar Barítono">×</button>
-            </div>
-
-            <div class="voice-light" data-voz="baixo">
-              <button type="button" class="voice-toggle-btn" title="Baixo — Livre (clique para silenciar)">
-                <span class="light-dot" aria-hidden="true"></span>
-                <span class="light-name">Bx</span>
-                <span class="voice-ready-badge" hidden></span>
-                <span class="voice-mute-icon" hidden aria-hidden="true">🔇</span>
-              </button>
-              <button type="button" class="voice-release-btn" hidden title="Destravar Baixo" aria-label="Destravar Baixo">×</button>
-            </div>
+            <button type="button" id="btn-copy-whatsapp" class="btn-small btn-whatsapp" title="Copiar link dos cantores para enviar no WhatsApp">
+              📲 Copiar Link
+            </button>
           </div>
         </div>
 
-        <div id="sync-validation-bar" class="sync-validation-bar compact-validation-bar" hidden role="status" aria-live="polite"></div>
-
-        <details id="align-section" class="section-block align-card studio-hero" open>
-          <summary class="align-summary studio-hero-summary">
-            <span>🎛️ Estúdio de Alinhamento &amp; Pré-Escuta</span>
-            <span id="align-status" class="muted-tag">0.00s</span>
-          </summary>
-
-          <div class="align-body">
-            <div class="align-preview-transport">
-              <div class="preview-status-cluster">
-                <span id="preview-active-voice-label" class="preview-voice-pill">🎧 1º Tenor</span>
-                <span id="preview-current-time" class="preview-time-readout" aria-live="off">00:00.0</span>
+        <div class="col-body">
+          <div class="section-block controls-card">
+            <div class="current-song-row">
+              <div class="current-song-meta">
+                <span class="meta-label">Música ativa no palco</span>
+                <strong id="current-song-name" class="current-song-name">Nenhuma música selecionada</strong>
               </div>
-
-              <div class="preview-transport-btns" role="group" aria-label="Controles de pré-escuta no computador">
-                <button type="button" id="btn-preview-play" class="btn-studio-transport btn-studio-play" disabled>
-                  ▶️ Ouvir
-                </button>
-                <button type="button" id="btn-preview-pause" class="btn-studio-transport btn-studio-pause" disabled>
-                  ⏸️ Pausar
-                </button>
-                <button type="button" id="btn-preview-restart" class="btn-studio-transport btn-studio-restart" disabled>
-                  ⏮️ Início
-                </button>
-              </div>
-
-              <label class="align-snippet-control" for="align-saved-snippet-select">
-                <span class="align-snippet-label">🔖 Trecho para Pré-Escuta</span>
-                <select id="align-saved-snippet-select" class="align-snippet-select" disabled>
-                  <option value="">Música completa (00:00)</option>
-                </select>
-              </label>
             </div>
 
-            <div class="align-toolbar">
+            <div id="sync-validation-bar" class="sync-validation-bar" hidden role="status" aria-live="polite"></div>
+
+            <div class="transport-actions">
+              <button type="button" id="btn-play" class="btn-play" disabled>
+                ▶ LIBERAR SOM (4, 3, 2, 1)
+              </button>
+              <div class="transport-secondary-row">
+                <button type="button" id="btn-pause" class="btn-pause" disabled>
+                  ⏸ Pausar
+                </button>
+                <button type="button" id="btn-reset" class="btn-reset" disabled>
+                  ⏮ Zerar
+                </button>
+                <button type="button" id="btn-sync-pulse" class="btn-pulse" title="Enviar pulso imediato de sincronia aos celulares conectados">
+                  🔔 Pulso
+                </button>
+              </div>
+            </div>
+
+            <div class="scrubber-block">
+              <div class="scrubber-track-wrap">
+                <div id="scrubber-ticks" class="scrubber-ticks" aria-hidden="true"></div>
+                <input
+                  type="range"
+                  id="playback-scrubber"
+                  class="playback-scrubber"
+                  min="0"
+                  max="100"
+                  step="0.1"
+                  value="0"
+                  disabled
+                  aria-label="Posição da música"
+                >
+              </div>
+              <div class="scrubber-times">
+                <span id="playback-current-time">00:00</span>
+                <span id="playback-duration">00:00</span>
+              </div>
+            </div>
+
+            <p id="playback-status" class="playback-status">Selecione uma música no repertório à direita.</p>
+
+            <label class="pc-volume-row" for="pc-volume-slider">
+              <span class="pc-volume-label">Playback Caixa (PC)</span>
+              <input type="range" id="pc-volume-slider" min="0" max="1" step="0.01" value="1">
+              <span id="pc-volume-value" class="pc-volume-value">100%</span>
+            </label>
+          </div>
+
+          <div class="section-block">
+            <div class="section-header-row">
+              <h2>Semáforo das 4 Vozes</h2>
+            </div>
+            <div class="voices-semaphore">
+              <div class="voice-light" data-voz="tenor1">
+                <button type="button" class="voice-toggle-btn" title="1º Tenor — Livre (clique para silenciar)">
+                  <span class="light-dot" aria-hidden="true"></span>
+                  <span class="voice-text-col">
+                    <span class="light-name">1º Tenor</span>
+                    <span class="light-state">Livre</span>
+                    <span class="voice-ready-badge" hidden></span>
+                  </span>
+                  <span class="voice-mute-icon" aria-hidden="true">🔊</span>
+                </button>
+                <button type="button" class="voice-release-btn" hidden title="Destravar 1º Tenor" aria-label="Destravar 1º Tenor">×</button>
+              </div>
+
+              <div class="voice-light" data-voz="tenor2">
+                <button type="button" class="voice-toggle-btn" title="2º Tenor — Livre (clique para silenciar)">
+                  <span class="light-dot" aria-hidden="true"></span>
+                  <span class="voice-text-col">
+                    <span class="light-name">2º Tenor</span>
+                    <span class="light-state">Livre</span>
+                    <span class="voice-ready-badge" hidden></span>
+                  </span>
+                  <span class="voice-mute-icon" aria-hidden="true">🔊</span>
+                </button>
+                <button type="button" class="voice-release-btn" hidden title="Destravar 2º Tenor" aria-label="Destravar 2º Tenor">×</button>
+              </div>
+
+              <div class="voice-light" data-voz="baritono">
+                <button type="button" class="voice-toggle-btn" title="Barítono — Livre (clique para silenciar)">
+                  <span class="light-dot" aria-hidden="true"></span>
+                  <span class="voice-text-col">
+                    <span class="light-name">Barítono</span>
+                    <span class="light-state">Livre</span>
+                    <span class="voice-ready-badge" hidden></span>
+                  </span>
+                  <span class="voice-mute-icon" aria-hidden="true">🔊</span>
+                </button>
+                <button type="button" class="voice-release-btn" hidden title="Destravar Barítono" aria-label="Destravar Barítono">×</button>
+              </div>
+
+              <div class="voice-light" data-voz="baixo">
+                <button type="button" class="voice-toggle-btn" title="Baixo — Livre (clique para silenciar)">
+                  <span class="light-dot" aria-hidden="true"></span>
+                  <span class="voice-text-col">
+                    <span class="light-name">Baixo</span>
+                    <span class="light-state">Livre</span>
+                    <span class="voice-ready-badge" hidden></span>
+                  </span>
+                  <span class="voice-mute-icon" aria-hidden="true">🔊</span>
+                </button>
+                <button type="button" class="voice-release-btn" hidden title="Destravar Baixo" aria-label="Destravar Baixo">×</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="markers-section" class="section-block markers-card">
+            <div class="section-header-row">
+              <h2>Trechos Marcados</h2>
+              <span id="markers-status" class="muted-tag"></span>
+            </div>
+
+            <div id="markers-list" class="markers-list">
+              <p class="markers-empty">Selecione uma música para usar marcadores.</p>
+            </div>
+
+            <form id="form-marker" class="marker-form">
+              <input
+                type="text"
+                id="input-marker-name"
+                placeholder="Nome do trecho (ex: Refrão)"
+                disabled
+                required
+              >
+              <div class="marker-time-row">
+                <input
+                  type="text"
+                  id="input-marker-time"
+                  placeholder="MM:SS"
+                  disabled
+                  required
+                >
+                <button type="button" id="btn-capture-time" class="btn-small" disabled>
+                  📍 Capturar Tempo Atual
+                </button>
+              </div>
+              <button type="submit" id="btn-save-marker" class="btn-save-marker" disabled>
+                💾 Salvar Trecho
+              </button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- COLUNA 2 (CENTRO): ESTÚDIO DE SINCRONIZAÇÃO & PRÉ-ESCUTA -->
+      <section id="align-section" class="dashboard-col col-studio" aria-label="Estúdio de Sincronização e Pré-Escuta">
+        <div class="col-header">
+          <h2>🎛️ Estúdio de Sincronização &amp; Pré-Escuta</h2>
+          <div class="col-header-actions">
+            <span id="align-status" class="muted-tag">0.00s</span>
+            <button type="button" id="btn-save-offsets" class="btn-small btn-save-offsets" disabled>
+              💾 Salvar Alinhamento
+            </button>
+          </div>
+        </div>
+
+        <div class="col-body">
+          <div class="align-toolbar">
+            <label class="align-snippet-control" for="align-saved-snippet-select">
+              <span class="align-snippet-label">🔖 Trecho</span>
+              <select id="align-saved-snippet-select" class="align-snippet-select" disabled>
+                <option value="">Música completa (00:00)</option>
+              </select>
+            </label>
+
+            <div class="align-toolbar-right">
               <div class="align-zoom-group" role="group" aria-label="Zoom horizontal da forma de onda">
                 <button type="button" class="align-zoom-btn active" data-zoom="1">1x</button>
                 <button type="button" class="align-zoom-btn" data-zoom="2">2x</button>
                 <button type="button" class="align-zoom-btn" data-zoom="4">4x</button>
               </div>
               <span id="align-guide-time" class="align-guide-badge">Guia: 00:00.0</span>
-              <button type="button" id="btn-save-offsets" class="btn-small btn-save-offsets" disabled>
-                💾 Salvar Alinhamento
+            </div>
+          </div>
+
+          <div id="align-pan-row" class="align-pan-row" hidden>
+            <span class="align-pan-label">Janela</span>
+            <input
+              type="range"
+              id="align-pan-slider"
+              min="0"
+              max="45"
+              step="0.05"
+              value="0"
+              aria-label="Navegar na linha do tempo"
+            >
+            <span id="align-pan-range" class="align-pan-range">00:00 – 00:45</span>
+          </div>
+
+          <div class="align-preview-transport">
+            <div class="preview-status-cluster">
+              <span id="preview-active-voice-label" class="preview-voice-pill">🎧 1º Tenor</span>
+              <span id="preview-current-time" class="preview-time-readout" aria-live="off">00:00.0</span>
+            </div>
+
+            <div class="preview-transport-btns" role="group" aria-label="Controles de pré-escuta no computador">
+              <button type="button" id="btn-preview-play" class="btn-studio-transport btn-studio-play" disabled>
+                ▶️ Ouvir
+              </button>
+              <button type="button" id="btn-preview-pause" class="btn-studio-transport btn-studio-pause" disabled>
+                ⏸️ Pausar
+              </button>
+              <button type="button" id="btn-preview-restart" class="btn-studio-transport btn-studio-restart" disabled>
+                ⏮️ Início
               </button>
             </div>
+          </div>
 
-            <div class="align-mixer-bar">
-              <button
-                type="button"
-                id="btn-preview-solo-voice"
-                class="btn-preview-solo"
-                aria-pressed="false"
-                title="Alternar entre somente a voz (a cappella) e Voz + Playback"
-              >🎹 Com Playback</button>
-              <label id="align-mixer-playback-wrap" class="align-mixer-control" for="align-vol-playback">
-                <span class="align-mixer-label">🎹 Playback</span>
-                <input type="range" id="align-vol-playback" min="0" max="1.5" step="0.05" value="1">
-                <span id="align-vol-playback-val" class="align-mixer-val">100%</span>
-              </label>
-              <label class="align-mixer-control" for="align-vol-voice">
-                <span class="align-mixer-label">🎤 Voz</span>
-                <input type="range" id="align-vol-voice" min="0" max="1.5" step="0.05" value="1">
-                <span id="align-vol-voice-val" class="align-mixer-val">100%</span>
-              </label>
+          <div class="align-mixer-bar">
+            <button
+              type="button"
+              id="btn-preview-solo-voice"
+              class="btn-preview-solo"
+              aria-pressed="false"
+              title="Alternar entre somente a voz (a cappella) e Voz + Playback"
+            >🎹 Com Playback</button>
+            <label id="align-mixer-playback-wrap" class="align-mixer-control" for="align-vol-playback">
+              <span class="align-mixer-label">🎹 Playback</span>
+              <input type="range" id="align-vol-playback" min="0" max="1.5" step="0.05" value="1">
+              <span id="align-vol-playback-val" class="align-mixer-val">100%</span>
+            </label>
+            <label class="align-mixer-control" for="align-vol-voice">
+              <span class="align-mixer-label">🎤 Voz</span>
+              <input type="range" id="align-vol-voice" min="0" max="1.5" step="0.05" value="1">
+              <span id="align-vol-voice-val" class="align-mixer-val">100%</span>
+            </label>
+          </div>
+
+          <p id="align-feedback" class="align-feedback">
+            Selecione uma música no repertório à direita para alinhar visualmente as ondas e ouvir no fone.
+          </p>
+
+          <div id="waveform-tracks" class="waveform-tracks">
+            <div class="waveform-track waveform-track-master">
+              <div class="waveform-track-header">
+                <div class="waveform-title-group">
+                  <span class="waveform-track-title">🎹 Playback (Mestre — clique p/ mover guia)</span>
+                  <span class="audio-format-badge" id="badge-fmt-playback">—</span>
+                </div>
+                <span class="waveform-offset-badge is-master">FIXA</span>
+              </div>
+              <div class="waveform-canvas-wrap">
+                <canvas id="wave-playback" class="waveform-canvas waveform-canvas-master" height="68"></canvas>
+              </div>
             </div>
 
-            <div id="align-pan-row" class="align-pan-row" hidden>
-              <span class="align-pan-label">Janela</span>
-              <input
-                type="range"
-                id="align-pan-slider"
-                min="0"
-                max="45"
-                step="0.05"
-                value="0"
-                aria-label="Navegar na linha do tempo"
-              >
-              <span id="align-pan-range" class="align-pan-range">00:00 – 00:45</span>
+            <div class="waveform-track waveform-track-voice" data-voz="tenor1">
+              <div class="waveform-track-header">
+                <div class="waveform-title-group">
+                  <span class="waveform-track-title">1º Tenor</span>
+                  <span class="audio-format-badge" data-fmt-voice="tenor1">—</span>
+                  <span class="voice-listening-badge" hidden>🔊 OUVINDO AGORA</span>
+                </div>
+                <div class="waveform-track-controls">
+                  <div class="voice-offset-editor">
+                    <input
+                      type="number"
+                      class="voice-offset-manual"
+                      step="0.01"
+                      min="-60"
+                      max="60"
+                      value="0.00"
+                      aria-label="Deslocamento em segundos de 1º Tenor"
+                      disabled
+                    >
+                    <span class="voice-offset-unit">s</span>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn-apply-all-offset"
+                    title="Aplicar este deslocamento a todas as 4 vozes"
+                    disabled
+                  >📋 Aplicar a todas</button>
+                  <div class="voice-preview-group">
+                    <button type="button" class="btn-preview-voice" disabled title="Ouvir ou continuar 1º Tenor com Playback">▶️ Ouvir</button>
+                    <button type="button" class="btn-preview-pause-voice" disabled title="Pausar pré-escuta">⏸️</button>
+                    <button type="button" class="btn-preview-restart-voice" disabled title="Reiniciar pré-escuta do início">⏮️</button>
+                  </div>
+                </div>
+              </div>
+              <div class="waveform-canvas-wrap">
+                <canvas class="waveform-canvas waveform-canvas-voice" height="58"></canvas>
+              </div>
             </div>
 
-            <p id="align-feedback" class="align-feedback">
-              Selecione uma música no repertório abaixo para alinhar visualmente e ouvir no fone.
-            </p>
-
-            <div id="waveform-tracks" class="waveform-tracks">
-              <div class="waveform-track waveform-track-master">
-                <div class="waveform-track-header">
-                  <div class="waveform-title-group">
-                    <span class="waveform-track-title">🎹 Playback (Mestre — clique p/ mover guia)</span>
-                    <span class="audio-format-badge" id="badge-fmt-playback">—</span>
-                  </div>
-                  <span class="waveform-offset-badge is-master">FIXA</span>
+            <div class="waveform-track waveform-track-voice" data-voz="tenor2">
+              <div class="waveform-track-header">
+                <div class="waveform-title-group">
+                  <span class="waveform-track-title">2º Tenor</span>
+                  <span class="audio-format-badge" data-fmt-voice="tenor2">—</span>
+                  <span class="voice-listening-badge" hidden>🔊 OUVINDO AGORA</span>
                 </div>
-                <div class="waveform-canvas-wrap">
-                  <canvas id="wave-playback" class="waveform-canvas waveform-canvas-master" height="64"></canvas>
+                <div class="waveform-track-controls">
+                  <div class="voice-offset-editor">
+                    <input
+                      type="number"
+                      class="voice-offset-manual"
+                      step="0.01"
+                      min="-60"
+                      max="60"
+                      value="0.00"
+                      aria-label="Deslocamento em segundos de 2º Tenor"
+                      disabled
+                    >
+                    <span class="voice-offset-unit">s</span>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn-apply-all-offset"
+                    title="Aplicar este deslocamento a todas as 4 vozes"
+                    disabled
+                  >📋 Aplicar a todas</button>
+                  <div class="voice-preview-group">
+                    <button type="button" class="btn-preview-voice" disabled title="Ouvir ou continuar 2º Tenor com Playback">▶️ Ouvir</button>
+                    <button type="button" class="btn-preview-pause-voice" disabled title="Pausar pré-escuta">⏸️</button>
+                    <button type="button" class="btn-preview-restart-voice" disabled title="Reiniciar pré-escuta do início">⏮️</button>
+                  </div>
                 </div>
               </div>
+              <div class="waveform-canvas-wrap">
+                <canvas class="waveform-canvas waveform-canvas-voice" height="58"></canvas>
+              </div>
+            </div>
 
-              <div class="waveform-track waveform-track-voice" data-voz="tenor1">
-                <div class="waveform-track-header">
-                  <div class="waveform-title-group">
-                    <span class="waveform-track-title">1º Tenor</span>
-                    <span class="audio-format-badge" data-fmt-voice="tenor1">—</span>
-                    <span class="voice-listening-badge" hidden>🔊 OUVINDO AGORA</span>
-                  </div>
-                  <div class="waveform-track-controls">
-                    <div class="voice-offset-editor">
-                      <input
-                        type="number"
-                        class="voice-offset-manual"
-                        step="0.01"
-                        min="-60"
-                        max="60"
-                        value="0.00"
-                        aria-label="Deslocamento em segundos de 1º Tenor"
-                        disabled
-                      >
-                      <span class="voice-offset-unit">s</span>
-                    </div>
-                    <button
-                      type="button"
-                      class="btn-apply-all-offset"
-                      title="Aplicar este deslocamento a todas as 4 vozes"
-                      disabled
-                    >📋 Aplicar a todas</button>
-                    <div class="voice-preview-group">
-                      <button type="button" class="btn-preview-voice" disabled title="Ouvir ou continuar 1º Tenor com Playback">▶️ Ouvir</button>
-                      <button type="button" class="btn-preview-pause-voice" disabled title="Pausar pré-escuta">⏸️</button>
-                      <button type="button" class="btn-preview-restart-voice" disabled title="Reiniciar pré-escuta do início">⏮️</button>
-                    </div>
-                  </div>
+            <div class="waveform-track waveform-track-voice" data-voz="baritono">
+              <div class="waveform-track-header">
+                <div class="waveform-title-group">
+                  <span class="waveform-track-title">Barítono</span>
+                  <span class="audio-format-badge" data-fmt-voice="baritono">—</span>
+                  <span class="voice-listening-badge" hidden>🔊 OUVINDO AGORA</span>
                 </div>
-                <div class="waveform-canvas-wrap">
-                  <canvas class="waveform-canvas waveform-canvas-voice" height="54"></canvas>
+                <div class="waveform-track-controls">
+                  <div class="voice-offset-editor">
+                    <input
+                      type="number"
+                      class="voice-offset-manual"
+                      step="0.01"
+                      min="-60"
+                      max="60"
+                      value="0.00"
+                      aria-label="Deslocamento em segundos de Barítono"
+                      disabled
+                    >
+                    <span class="voice-offset-unit">s</span>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn-apply-all-offset"
+                    title="Aplicar este deslocamento a todas as 4 vozes"
+                    disabled
+                  >📋 Aplicar a todas</button>
+                  <div class="voice-preview-group">
+                    <button type="button" class="btn-preview-voice" disabled title="Ouvir ou continuar Barítono com Playback">▶️ Ouvir</button>
+                    <button type="button" class="btn-preview-pause-voice" disabled title="Pausar pré-escuta">⏸️</button>
+                    <button type="button" class="btn-preview-restart-voice" disabled title="Reiniciar pré-escuta do início">⏮️</button>
+                  </div>
                 </div>
               </div>
+              <div class="waveform-canvas-wrap">
+                <canvas class="waveform-canvas waveform-canvas-voice" height="58"></canvas>
+              </div>
+            </div>
 
-              <div class="waveform-track waveform-track-voice" data-voz="tenor2">
-                <div class="waveform-track-header">
-                  <div class="waveform-title-group">
-                    <span class="waveform-track-title">2º Tenor</span>
-                    <span class="audio-format-badge" data-fmt-voice="tenor2">—</span>
-                    <span class="voice-listening-badge" hidden>🔊 OUVINDO AGORA</span>
-                  </div>
-                  <div class="waveform-track-controls">
-                    <div class="voice-offset-editor">
-                      <input
-                        type="number"
-                        class="voice-offset-manual"
-                        step="0.01"
-                        min="-60"
-                        max="60"
-                        value="0.00"
-                        aria-label="Deslocamento em segundos de 2º Tenor"
-                        disabled
-                      >
-                      <span class="voice-offset-unit">s</span>
-                    </div>
-                    <button
-                      type="button"
-                      class="btn-apply-all-offset"
-                      title="Aplicar este deslocamento a todas as 4 vozes"
-                      disabled
-                    >📋 Aplicar a todas</button>
-                    <div class="voice-preview-group">
-                      <button type="button" class="btn-preview-voice" disabled title="Ouvir ou continuar 2º Tenor com Playback">▶️ Ouvir</button>
-                      <button type="button" class="btn-preview-pause-voice" disabled title="Pausar pré-escuta">⏸️</button>
-                      <button type="button" class="btn-preview-restart-voice" disabled title="Reiniciar pré-escuta do início">⏮️</button>
-                    </div>
-                  </div>
+            <div class="waveform-track waveform-track-voice" data-voz="baixo">
+              <div class="waveform-track-header">
+                <div class="waveform-title-group">
+                  <span class="waveform-track-title">Baixo</span>
+                  <span class="audio-format-badge" data-fmt-voice="baixo">—</span>
+                  <span class="voice-listening-badge" hidden>🔊 OUVINDO AGORA</span>
                 </div>
-                <div class="waveform-canvas-wrap">
-                  <canvas class="waveform-canvas waveform-canvas-voice" height="54"></canvas>
+                <div class="waveform-track-controls">
+                  <div class="voice-offset-editor">
+                    <input
+                      type="number"
+                      class="voice-offset-manual"
+                      step="0.01"
+                      min="-60"
+                      max="60"
+                      value="0.00"
+                      aria-label="Deslocamento em segundos de Baixo"
+                      disabled
+                    >
+                    <span class="voice-offset-unit">s</span>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn-apply-all-offset"
+                    title="Aplicar este deslocamento a todas as 4 vozes"
+                    disabled
+                  >📋 Aplicar a todas</button>
+                  <div class="voice-preview-group">
+                    <button type="button" class="btn-preview-voice" disabled title="Ouvir ou continuar Baixo com Playback">▶️ Ouvir</button>
+                    <button type="button" class="btn-preview-pause-voice" disabled title="Pausar pré-escuta">⏸️</button>
+                    <button type="button" class="btn-preview-restart-voice" disabled title="Reiniciar pré-escuta do início">⏮️</button>
+                  </div>
                 </div>
               </div>
-
-              <div class="waveform-track waveform-track-voice" data-voz="baritono">
-                <div class="waveform-track-header">
-                  <div class="waveform-title-group">
-                    <span class="waveform-track-title">Barítono</span>
-                    <span class="audio-format-badge" data-fmt-voice="baritono">—</span>
-                    <span class="voice-listening-badge" hidden>🔊 OUVINDO AGORA</span>
-                  </div>
-                  <div class="waveform-track-controls">
-                    <div class="voice-offset-editor">
-                      <input
-                        type="number"
-                        class="voice-offset-manual"
-                        step="0.01"
-                        min="-60"
-                        max="60"
-                        value="0.00"
-                        aria-label="Deslocamento em segundos de Barítono"
-                        disabled
-                      >
-                      <span class="voice-offset-unit">s</span>
-                    </div>
-                    <button
-                      type="button"
-                      class="btn-apply-all-offset"
-                      title="Aplicar este deslocamento a todas as 4 vozes"
-                      disabled
-                    >📋 Aplicar a todas</button>
-                    <div class="voice-preview-group">
-                      <button type="button" class="btn-preview-voice" disabled title="Ouvir ou continuar Barítono com Playback">▶️ Ouvir</button>
-                      <button type="button" class="btn-preview-pause-voice" disabled title="Pausar pré-escuta">⏸️</button>
-                      <button type="button" class="btn-preview-restart-voice" disabled title="Reiniciar pré-escuta do início">⏮️</button>
-                    </div>
-                  </div>
-                </div>
-                <div class="waveform-canvas-wrap">
-                  <canvas class="waveform-canvas waveform-canvas-voice" height="54"></canvas>
-                </div>
-              </div>
-
-              <div class="waveform-track waveform-track-voice" data-voz="baixo">
-                <div class="waveform-track-header">
-                  <div class="waveform-title-group">
-                    <span class="waveform-track-title">Baixo</span>
-                    <span class="audio-format-badge" data-fmt-voice="baixo">—</span>
-                    <span class="voice-listening-badge" hidden>🔊 OUVINDO AGORA</span>
-                  </div>
-                  <div class="waveform-track-controls">
-                    <div class="voice-offset-editor">
-                      <input
-                        type="number"
-                        class="voice-offset-manual"
-                        step="0.01"
-                        min="-60"
-                        max="60"
-                        value="0.00"
-                        aria-label="Deslocamento em segundos de Baixo"
-                        disabled
-                      >
-                      <span class="voice-offset-unit">s</span>
-                    </div>
-                    <button
-                      type="button"
-                      class="btn-apply-all-offset"
-                      title="Aplicar este deslocamento a todas as 4 vozes"
-                      disabled
-                    >📋 Aplicar a todas</button>
-                    <div class="voice-preview-group">
-                      <button type="button" class="btn-preview-voice" disabled title="Ouvir ou continuar Baixo com Playback">▶️ Ouvir</button>
-                      <button type="button" class="btn-preview-pause-voice" disabled title="Pausar pré-escuta">⏸️</button>
-                      <button type="button" class="btn-preview-restart-voice" disabled title="Reiniciar pré-escuta do início">⏮️</button>
-                    </div>
-                  </div>
-                </div>
-                <div class="waveform-canvas-wrap">
-                  <canvas class="waveform-canvas waveform-canvas-voice" height="54"></canvas>
-                </div>
+              <div class="waveform-canvas-wrap">
+                <canvas class="waveform-canvas waveform-canvas-voice" height="58"></canvas>
               </div>
             </div>
           </div>
-        </details>
+        </div>
+      </section>
 
-        <div class="ensaio-bottom-grid">
-          <div class="ensaio-col-left">
-            <div class="section-block controls-card controls-card-compact">
-              <div class="scrubber-block">
-                <div class="scrubber-track-wrap">
-                  <div id="scrubber-ticks" class="scrubber-ticks" aria-hidden="true"></div>
+      <!-- COLUNA 3 (DIREITA): REPERTÓRIO & CADASTRO -->
+      <section id="col-repertorio" class="dashboard-col col-repertoire" aria-label="Repertório e Cadastro">
+        <div class="col-header">
+          <h2>📚 Repertório &amp; Cadastro</h2>
+          <div class="col-header-actions">
+            <button type="button" id="btn-refresh-songs" class="btn-small" title="Recarregar repertório do GitHub Pages">
+              🔄 Atualizar
+            </button>
+            <button type="button" id="btn-open-config" class="btn-small btn-config-trigger" title="Configurações do GitHub (Token e Repositório)">
+              ⚙️ Config
+            </button>
+          </div>
+        </div>
+
+        <div class="col-body">
+          <details id="drawer-cadastrar" class="section-block drawer-card">
+            <summary class="drawer-summary">➕ Cadastrar / Editar Música</summary>
+
+            <div class="drawer-body">
+              <div id="edit-mode-banner" class="edit-mode-banner" hidden>
+                <span id="edit-mode-text" class="edit-mode-text">✏️ Editando música</span>
+                <button type="button" id="btn-cancel-edit" class="btn-small">Cancelar edição</button>
+              </div>
+
+              <form id="form-cadastrar" class="form-stack">
+                <div class="field-group">
+                  <label for="input-url-playback">Link do Playback (YouTube ou URL direta)</label>
                   <input
-                    type="range"
-                    id="playback-scrubber"
-                    class="playback-scrubber"
-                    min="0"
-                    max="100"
-                    step="0.1"
-                    value="0"
-                    disabled
-                    aria-label="Posição da música"
-                  >
-                </div>
-                <div class="scrubber-times">
-                  <span id="playback-current-time">00:00</span>
-                  <span id="playback-status" class="playback-status">Selecione uma música no repertório abaixo.</span>
-                  <span id="playback-duration">00:00</span>
-                </div>
-              </div>
-
-              <label class="pc-volume-row" for="pc-volume-slider">
-                <span class="pc-volume-label">Playback PC</span>
-                <input type="range" id="pc-volume-slider" min="0" max="1" step="0.01" value="1">
-                <span id="pc-volume-value" class="pc-volume-value">100%</span>
-              </label>
-            </div>
-
-            <div id="markers-section" class="section-block markers-card">
-              <div class="section-header-row">
-                <h2>Trechos / Marcadores</h2>
-                <span id="markers-status" class="muted-tag"></span>
-              </div>
-
-              <div id="markers-list" class="markers-list">
-                <p class="markers-empty">Selecione uma música para usar marcadores.</p>
-              </div>
-
-              <form id="form-marker" class="marker-form">
-                <input
-                  type="text"
-                  id="input-marker-name"
-                  placeholder="Nome do trecho (ex: Refrão)"
-                  disabled
-                  required
-                >
-                <div class="marker-time-row">
-                  <input
-                    type="text"
-                    id="input-marker-time"
-                    placeholder="MM:SS"
-                    disabled
+                    type="url"
+                    id="input-url-playback"
+                    placeholder="https://www.youtube.com/watch?v=..."
                     required
                   >
-                  <button type="button" id="btn-capture-time" class="btn-small" disabled>
-                    📍 Capturar Tempo Atual
-                  </button>
+                  <span id="lookup-status" class="field-hint">Cole o link do playback para buscar título e letra automaticamente.</span>
                 </div>
-                <button type="submit" id="btn-save-marker" class="btn-save-marker" disabled>
-                  💾 Salvar Trecho
+
+                <div class="field-group">
+                  <div class="field-label-row">
+                    <label for="input-titulo">Título da Música</label>
+                    <button type="button" id="btn-search-lyrics" class="btn-link">Buscar letra</button>
+                  </div>
+                  <input type="text" id="input-titulo" placeholder="Ex: Porque Ele Vive" required>
+                </div>
+
+                <div class="field-group">
+                  <label for="input-letra">Letra</label>
+                  <textarea
+                    id="input-letra"
+                    rows="4"
+                    placeholder="Cole ou edite a letra da música..."
+                    required
+                  ></textarea>
+                </div>
+
+                <div class="voices-inputs-grid">
+                  <div class="field-group">
+                    <label for="input-url-tenor1">Link 1º Tenor</label>
+                    <input type="url" id="input-url-tenor1" placeholder="https://..." required>
+                  </div>
+
+                  <div class="field-group">
+                    <label for="input-url-tenor2">Link 2º Tenor</label>
+                    <input type="url" id="input-url-tenor2" placeholder="https://..." required>
+                  </div>
+
+                  <div class="field-group">
+                    <label for="input-url-baritono">Link Barítono</label>
+                    <input type="url" id="input-url-baritono" placeholder="https://..." required>
+                  </div>
+
+                  <div class="field-group">
+                    <label for="input-url-baixo">Link Baixo</label>
+                    <input type="url" id="input-url-baixo" placeholder="https://..." required>
+                  </div>
+                </div>
+
+                <label id="force-reconvert-row" class="checkbox-row" for="input-force-reconvert" hidden>
+                  <input type="checkbox" id="input-force-reconvert">
+                  <span>Forçar reconversão dos áudios</span>
+                </label>
+
+                <button type="submit" id="btn-convert" class="btn-primary-submit">
+                  Converter e Salvar na Nuvem
                 </button>
               </form>
-            </div>
-          </div>
 
-          <div class="ensaio-col-right">
-            <div class="section-block repertorio-block">
-              <div class="section-header-row">
-                <h2>Repertório</h2>
-                <button type="button" id="btn-refresh-songs" class="btn-small">Atualizar</button>
+              <div id="workflow-status-box" class="workflow-status-box" hidden>
+                <div class="workflow-status-header">
+                  <span id="workflow-badge" class="workflow-badge">Processando</span>
+                  <a id="workflow-run-link" class="workflow-link" href="#" target="_blank" rel="noopener noreferrer" hidden>
+                    Ver execução ↗
+                  </a>
+                </div>
+                <p id="workflow-status-text" class="workflow-status-text"></p>
               </div>
-              <p id="songs-status" class="songs-status">Carregando repertório...</p>
-              <div id="songs-list" class="songs-list"></div>
             </div>
-          </div>
-        </div>
-      </section>
+          </details>
 
-      <!-- ABA 2: CADASTRAR MÚSICA -->
-      <section id="tab-cadastrar" class="tab-panel" role="tabpanel" hidden>
-        <div id="edit-mode-banner" class="edit-mode-banner" hidden>
-          <span id="edit-mode-text" class="edit-mode-text">✏️ Editando música</span>
-          <button type="button" id="btn-cancel-edit" class="btn-small">Cancelar edição</button>
-        </div>
-
-        <form id="form-cadastrar" class="form-stack">
-          <div class="field-group">
-            <label for="input-url-playback">Link do Playback (YouTube ou URL direta)</label>
+          <div class="section-block repertorio-block">
+            <div class="section-header-row">
+              <h2>Repertório Completo</h2>
+            </div>
             <input
-              type="url"
-              id="input-url-playback"
-              placeholder="https://www.youtube.com/watch?v=..."
-              required
+              type="search"
+              id="input-song-search"
+              class="song-search-input"
+              placeholder="🔍 Filtrar repertório por título..."
+              aria-label="Filtrar repertório por título"
             >
-            <span id="lookup-status" class="field-hint">Cole o link do playback para buscar título e letra automaticamente.</span>
+            <p id="songs-status" class="songs-status">Carregando repertório...</p>
+            <div id="songs-list" class="songs-list"></div>
           </div>
-
-          <div class="field-group">
-            <div class="field-label-row">
-              <label for="input-titulo">Título da Música</label>
-              <button type="button" id="btn-search-lyrics" class="btn-link">Buscar letra</button>
-            </div>
-            <input type="text" id="input-titulo" placeholder="Ex: Porque Ele Vive" required>
-          </div>
-
-          <div class="field-group">
-            <label for="input-letra">Letra</label>
-            <textarea
-              id="input-letra"
-              rows="6"
-              placeholder="Cole ou edite a letra da música..."
-              required
-            ></textarea>
-          </div>
-
-          <div class="voices-inputs-grid">
-            <div class="field-group">
-              <label for="input-url-tenor1">Link 1º Tenor</label>
-              <input type="url" id="input-url-tenor1" placeholder="https://..." required>
-            </div>
-
-            <div class="field-group">
-              <label for="input-url-tenor2">Link 2º Tenor</label>
-              <input type="url" id="input-url-tenor2" placeholder="https://..." required>
-            </div>
-
-            <div class="field-group">
-              <label for="input-url-baritono">Link Barítono</label>
-              <input type="url" id="input-url-baritono" placeholder="https://..." required>
-            </div>
-
-            <div class="field-group">
-              <label for="input-url-baixo">Link Baixo</label>
-              <input type="url" id="input-url-baixo" placeholder="https://..." required>
-            </div>
-          </div>
-
-          <label id="force-reconvert-row" class="checkbox-row" for="input-force-reconvert" hidden>
-            <input type="checkbox" id="input-force-reconvert">
-            <span>Forçar reconversão dos áudios</span>
-          </label>
-
-          <button type="submit" id="btn-convert" class="btn-primary-submit">
-            Converter e Salvar na Nuvem
-          </button>
-        </form>
-
-        <div id="workflow-status-box" class="workflow-status-box" hidden>
-          <div class="workflow-status-header">
-            <span id="workflow-badge" class="workflow-badge">Processando</span>
-            <a id="workflow-run-link" class="workflow-link" href="#" target="_blank" rel="noopener noreferrer" hidden>
-              Ver execução ↗
-            </a>
-          </div>
-          <p id="workflow-status-text" class="workflow-status-text"></p>
         </div>
-      </section>
-
-      <!-- ABA 3: CONFIGURAÇÕES -->
-      <section id="tab-config" class="tab-panel" role="tabpanel" hidden>
-        <form id="form-config" class="form-stack">
-          <div class="field-group">
-            <label for="input-github-token">GitHub Token (PAT com permissão actions/workflow)</label>
-            <div class="password-row">
-              <input
-                type="password"
-                id="input-github-token"
-                placeholder="ghp_... ou github_pat_..."
-                autocomplete="off"
-              >
-              <button type="button" id="btn-toggle-token" class="btn-small">Mostrar</button>
-            </div>
-            <span class="field-hint">Salvo via chrome.storage.sync na sua conta do navegador.</span>
-          </div>
-
-          <div class="field-group">
-            <label for="input-github-repo">Repositório (owner/repo)</label>
-            <input
-              type="text"
-              id="input-github-repo"
-              placeholder="swedermedeiros7/quarteto-sync"
-              value="swedermedeiros7/quarteto-sync"
-              required
-            >
-          </div>
-
-          <button type="submit" id="btn-save-config" class="btn-primary-submit">
-            Salvar Configurações
-          </button>
-
-          <p id="config-status" class="config-status" role="status" aria-live="polite"></p>
-        </form>
       </section>
     </main>
+  </div>
+
+  <!-- MODAL DE CONFIGURAÇÕES -->
+  <div id="config-modal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="config-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="config-modal-title">⚙️ Configurações do GitHub</h2>
+        <button type="button" id="btn-close-config" class="btn-modal-close" aria-label="Fechar configurações">×</button>
+      </div>
+
+      <form id="form-config" class="form-stack">
+        <div class="field-group">
+          <label for="input-github-token">GitHub Token (PAT com permissão actions/workflow)</label>
+          <div class="password-row">
+            <input
+              type="password"
+              id="input-github-token"
+              placeholder="ghp_... ou github_pat_..."
+              autocomplete="off"
+            >
+            <button type="button" id="btn-toggle-token" class="btn-small">Mostrar</button>
+          </div>
+          <span class="field-hint">Salvo via chrome.storage.sync na sua conta do navegador.</span>
+        </div>
+
+        <div class="field-group">
+          <label for="input-github-repo">Repositório (owner/repo)</label>
+          <input
+            type="text"
+            id="input-github-repo"
+            placeholder="swedermedeiros7/quarteto-sync"
+            value="swedermedeiros7/quarteto-sync"
+            required
+          >
+        </div>
+
+        <button type="submit" id="btn-save-config" class="btn-primary-submit">
+          Salvar Configurações
+        </button>
+
+        <p id="config-status" class="config-status" role="status" aria-live="polite"></p>
+      </form>
+    </div>
   </div>
 
   <!-- OVERLAY DE CONTAGEM REGRESSIVA -->
   <div id="countdown-overlay" class="countdown-overlay" hidden role="dialog" aria-label="Contagem regressiva">
     <div class="countdown-box">
-      <span id="countdown-number" class="countdown-number">3</span>
+      <span id="countdown-number" class="countdown-number">4</span>
       <span class="countdown-caption">Liberando som para todos...</span>
     </div>
   </div>

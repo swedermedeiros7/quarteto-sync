@@ -25,15 +25,9 @@
   const hostStatusText = hostStatusEl.querySelector('.status-text');
   const btnReconnectHost = document.getElementById('btn-reconnect-host');
 
-  const tabButtons = Array.from(document.querySelectorAll('.tab-btn'));
-  const tabPanels = {
-    ensaio: document.getElementById('tab-ensaio'),
-    cadastrar: document.getElementById('tab-cadastrar'),
-    config: document.getElementById('tab-config'),
-  };
-
   const voiceLights = Array.from(document.querySelectorAll('.voice-light'));
   const connectedCountEl = document.getElementById('connected-count');
+  const btnCopyWhatsapp = document.getElementById('btn-copy-whatsapp');
   const currentSongNameEl = document.getElementById('current-song-name');
   const playbackScrubber = document.getElementById('playback-scrubber');
   const scrubberTicksEl = document.getElementById('scrubber-ticks');
@@ -44,6 +38,7 @@
   const btnPlay = document.getElementById('btn-play');
   const btnPause = document.getElementById('btn-pause');
   const btnReset = document.getElementById('btn-reset');
+  const btnSyncPulse = document.getElementById('btn-sync-pulse');
   const pcVolumeSlider = document.getElementById('pc-volume-slider');
   const pcVolumeValueEl = document.getElementById('pc-volume-value');
   const alignSection = document.getElementById('align-section');
@@ -80,6 +75,11 @@
   const btnCaptureTime = document.getElementById('btn-capture-time');
   const btnSaveMarker = document.getElementById('btn-save-marker');
   const btnRefreshSongs = document.getElementById('btn-refresh-songs');
+  const btnOpenConfig = document.getElementById('btn-open-config');
+  const btnCloseConfig = document.getElementById('btn-close-config');
+  const configModal = document.getElementById('config-modal');
+  const drawerCadastrar = document.getElementById('drawer-cadastrar');
+  const inputSongSearch = document.getElementById('input-song-search');
   const songsStatusEl = document.getElementById('songs-status');
   const songsListEl = document.getElementById('songs-list');
 
@@ -190,6 +190,8 @@
   let editingSongId = null;
   let editingOriginalLinks = null;
   let isDeletingSong = false;
+  let songSearchQuery = '';
+  let convertingSongId = null;
 
   let urlLookupDebounce = null;
   let lastLookedUpUrl = '';
@@ -243,15 +245,37 @@
     btnReconnectHost.hidden = !showReconnect;
   }
 
+  function isAlignStudioOpen() {
+    return Boolean(alignSection && (alignSection.tagName !== 'DETAILS' || alignSection.open));
+  }
+
+  function openConfigModal() {
+    if (!configModal) return;
+    configModal.hidden = false;
+    if (inputGithubToken) {
+      inputGithubToken.focus();
+    }
+  }
+
+  function closeConfigModal() {
+    if (!configModal) return;
+    configModal.hidden = true;
+  }
+
   function switchTab(tabKey) {
-    for (const btn of tabButtons) {
-      const isTarget = btn.dataset.tab === tabKey;
-      btn.classList.toggle('active', isTarget);
-      btn.setAttribute('aria-selected', String(isTarget));
+    if (tabKey === 'config') {
+      openConfigModal();
+      return;
     }
-    for (const [key, panel] of Object.entries(tabPanels)) {
-      panel.hidden = key !== tabKey;
+    if (tabKey === 'cadastrar') {
+      closeConfigModal();
+      if (drawerCadastrar) {
+        drawerCadastrar.open = true;
+        drawerCadastrar.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+      return;
     }
+    closeConfigModal();
   }
 
   async function loadConfig() {
@@ -511,7 +535,7 @@
           const isReady = entry.loadedMusicaId === selectedSong.id;
           readyEl.hidden = false;
           readyEl.className = `voice-ready-badge ${isReady ? 'is-ready' : 'is-loading'}`;
-          readyEl.textContent = isReady ? '✅' : '⏳';
+          readyEl.textContent = isReady ? '✅ Pronta' : '⏳ Baixando...';
           readyEl.title = isReady ? 'Música pronta neste celular' : 'Baixando música neste celular...';
           readySuffix = isReady ? ' • Pronta' : ' • Baixando';
         } else {
@@ -524,8 +548,8 @@
         toggleBtn.title = `${VOICE_LABELS[voz] || voz} — ${stateLabel}${readySuffix} (clique p/ silenciar)`;
       }
       if (iconEl) {
-        iconEl.hidden = !muted;
-        iconEl.textContent = '🔇';
+        iconEl.hidden = false;
+        iconEl.textContent = muted ? '🔇' : '🔊';
       }
       if (releaseBtn) {
         releaseBtn.hidden = !occupied;
@@ -1017,6 +1041,68 @@
     }, HEARTBEAT_INTERVAL_MS);
   }
 
+  async function copySingerLinkForWhatsapp() {
+    const singerUrl = getPagesBaseUrl();
+    try {
+      await navigator.clipboard.writeText(singerUrl);
+    } catch (_) {
+      const temp = document.createElement('textarea');
+      temp.value = singerUrl;
+      temp.style.position = 'fixed';
+      temp.style.opacity = '0';
+      document.body.appendChild(temp);
+      temp.select();
+      try {
+        document.execCommand('copy');
+      } catch (_) {}
+      document.body.removeChild(temp);
+    }
+
+    if (btnCopyWhatsapp) {
+      const originalText = btnCopyWhatsapp.textContent;
+      btnCopyWhatsapp.textContent = '✅ Link copiado!';
+      setTimeout(() => {
+        if (btnCopyWhatsapp) {
+          btnCopyWhatsapp.textContent = originalText;
+        }
+      }, 2200);
+    }
+    setPlaybackStatus(`Link dos cantores copiado: ${singerUrl}`, 'ready');
+  }
+
+  function sendManualSyncPulse() {
+    if (sanitizeVoiceRegistry()) {
+      renderSemaphore();
+    }
+    broadcast(buildVoiceStatePayload());
+
+    const activelyPlaying = isActivelyPlaying();
+    const countdownPending = isCountdownPending();
+    const currentOffset = getCurrentPlaybackPosition();
+
+    broadcast({
+      acao: 'HEARTBEAT',
+      tocando: activelyPlaying,
+      isPlaying: activelyPlaying,
+      inCountdown: countdownPending,
+      tempoAtual: currentOffset,
+      currentOffset,
+      serverTimestamp: Date.now(),
+      musicaAtualId: selectedSong ? selectedSong.id : null,
+      musicaAtualTitulo: selectedSong ? selectedSong.titulo : null,
+      musicaAtualDados: buildCurrentSongData(),
+      commandSeq,
+    });
+
+    const count = connections.size;
+    setPlaybackStatus(
+      count > 0
+        ? `🔔 Pulso de sincronia enviado para ${count} ${count === 1 ? 'aparelho' : 'aparelhos'}!`
+        : '🔔 Pulso enviado (nenhum celular conectado ainda).',
+      count > 0 ? 'ready' : ''
+    );
+  }
+
   function stopLocalSource() {
     if (!currentSource) return;
     const sourceToStop = currentSource;
@@ -1084,8 +1170,8 @@
     syncScrubberUI(pos, duration);
 
     btnPlay.textContent = !isPlaying && tempoAtualSegundos > 0
-      ? '▶ Cont.'
-      : '▶ Liberar';
+      ? '▶ CONTINUAR (4, 3, 2, 1)'
+      : '▶ LIBERAR SOM (4, 3, 2, 1)';
     btnPlay.title = !isPlaying && tempoAtualSegundos > 0
       ? 'Continuar ensaio nos celulares (4, 3, 2, 1)'
       : 'Liberar som sincronizado para celulares (4, 3, 2, 1)';
@@ -2564,7 +2650,7 @@
   }
 
   async function loadAlignStudioBuffers(targetSong = selectedSong) {
-    if (!targetSong || !alignSection || !alignSection.open) return;
+    if (!targetSong || !isAlignStudioOpen()) return;
 
     if (playbackBuffer && !playbackPeaks) {
       playbackPeaks = computeWaveformPeaks(playbackBuffer);
@@ -2739,7 +2825,7 @@
       renderMarkers();
       setPlaybackStatus('Playback pronto! Clique em Liberar Som para iniciar.', 'ready');
 
-      if (alignSection && alignSection.open) {
+      if (isAlignStudioOpen()) {
         loadAlignStudioBuffers(musica);
       }
     } catch (err) {
@@ -2749,6 +2835,14 @@
     }
   }
 
+  function normalizeSearchText(str) {
+    return String(str || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+  }
+
   function renderSongsList() {
     songsListEl.innerHTML = '';
 
@@ -2756,10 +2850,24 @@
       return;
     }
 
-    for (const musica of repertorio) {
+    const queryNorm = normalizeSearchText(songSearchQuery);
+    const filtered = queryNorm
+      ? repertorio.filter((m) => normalizeSearchText(m.titulo || '').includes(queryNorm))
+      : repertorio;
+
+    if (!filtered.length) {
+      const emptyEl = document.createElement('p');
+      emptyEl.className = 'songs-status';
+      emptyEl.textContent = 'Nenhuma música encontrada para este filtro.';
+      songsListEl.appendChild(emptyEl);
+      return;
+    }
+
+    for (const musica of filtered) {
       const row = document.createElement('div');
       row.className = 'song-item';
       const isSelected = Boolean(selectedSong && selectedSong.id === musica.id);
+      const isConverting = Boolean(convertingSongId && convertingSongId === musica.id);
       if (isSelected) {
         row.classList.add('active');
       }
@@ -2774,7 +2882,14 @@
 
       const tagSpan = document.createElement('span');
       tagSpan.className = 'song-item-tag';
-      tagSpan.textContent = isSelected ? 'Selecionada' : 'Carregar';
+      if (isConverting) {
+        tagSpan.classList.add('is-converting');
+        tagSpan.textContent = '⏳ Convertendo';
+      } else if (isSelected) {
+        tagSpan.textContent = '🎵 No Palco';
+      } else {
+        tagSpan.textContent = '✅ Pronta';
+      }
 
       selectBtn.appendChild(titleSpan);
       selectBtn.appendChild(tagSpan);
@@ -3101,6 +3216,7 @@
 
         stopWorkflowPolling();
         btnConvert.disabled = false;
+        convertingSongId = null;
 
         if (run.conclusion === 'success') {
           const wasEditing = Boolean(editingSongId);
@@ -3195,6 +3311,9 @@
     btnConvert.textContent = 'Converter e Salvar na Nuvem';
     lookupStatusEl.className = 'field-hint';
     lookupStatusEl.textContent = 'Cole o link do playback para buscar título e letra automaticamente.';
+    if (drawerCadastrar) {
+      drawerCadastrar.open = false;
+    }
   }
 
   async function handleCadastrarSubmit(event) {
@@ -3306,6 +3425,8 @@
     }
 
     btnConvert.disabled = true;
+    convertingSongId = editingSongId || '__new__';
+    renderSongsList();
     const dispatchTimestamp = Date.now();
     setWorkflowStatus(
       'Enviando',
@@ -3344,6 +3465,8 @@
     } catch (err) {
       console.error('Erro ao disparar workflow:', err);
       btnConvert.disabled = false;
+      convertingSongId = null;
+      renderSongsList();
       setWorkflowStatus(
         'Erro',
         'error',
@@ -3355,8 +3478,35 @@
   // =========================================================
   // EVENT LISTENERS & INICIALIZAÇÃO
   // =========================================================
-  for (const btn of tabButtons) {
-    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  if (btnOpenConfig) {
+    btnOpenConfig.addEventListener('click', openConfigModal);
+  }
+  if (btnCloseConfig) {
+    btnCloseConfig.addEventListener('click', closeConfigModal);
+  }
+  if (configModal) {
+    configModal.addEventListener('click', (event) => {
+      if (event.target === configModal) {
+        closeConfigModal();
+      }
+    });
+  }
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && configModal && !configModal.hidden) {
+      closeConfigModal();
+    }
+  });
+  if (inputSongSearch) {
+    inputSongSearch.addEventListener('input', () => {
+      songSearchQuery = inputSongSearch.value || '';
+      renderSongsList();
+    });
+  }
+  if (btnCopyWhatsapp) {
+    btnCopyWhatsapp.addEventListener('click', copySingerLinkForWhatsapp);
+  }
+  if (btnSyncPulse) {
+    btnSyncPulse.addEventListener('click', sendManualSyncPulse);
   }
 
   for (const light of voiceLights) {
@@ -3677,7 +3827,7 @@
 
   if (waveformTracksEl && typeof ResizeObserver !== 'undefined') {
     const alignResizeObserver = new ResizeObserver(() => {
-      if (alignSection && alignSection.open) {
+      if (isAlignStudioOpen()) {
         renderAllWaveforms();
       }
     });

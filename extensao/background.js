@@ -48,7 +48,7 @@ async function openOrFocusStudioWindow() {
         win.tabs.some((tab) => tab.url && tab.url.startsWith(studioUrl));
       if (win.id === studioWindowId || hasStudioTab) {
         studioWindowId = win.id;
-        await chrome.windows.update(win.id, { focused: true });
+        await chrome.windows.update(win.id, { focused: true, state: 'maximized' });
         return;
       }
     }
@@ -57,21 +57,19 @@ async function openOrFocusStudioWindow() {
   }
 
   const work = await getPrimaryWorkArea();
-  const width = Math.max(760, Math.round(work.width * 0.5));
-  const height = Math.max(700, Math.round(work.height));
-  const left = Math.round(work.left + (work.width - width));
-  const top = Math.round(work.top);
-
   const created = await chrome.windows.create({
     url: studioUrl,
     type: 'popup',
-    width,
-    height,
-    left,
-    top,
+    width: Math.max(800, work.width),
+    height: Math.max(600, work.height),
+    left: work.left,
+    top: work.top,
     focused: true,
   });
   studioWindowId = created && created.id ? created.id : null;
+  if (studioWindowId !== null) {
+    chrome.windows.update(studioWindowId, { state: 'maximized' }).catch(() => {});
+  }
 }
 
 configureSidePanelBehavior();
