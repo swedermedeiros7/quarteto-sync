@@ -90,11 +90,11 @@
     "titulo": "Vem, Entrega Tua Vida (Playback)",
     "letra": "Sara percebeu que havia algo de errado com Abraão\nO seu olhar dizia de sua dor, sua aflição\nUm dia logo bem cedinho sai com Isaque viajar\nNenhum dos dois escondia a angústia e o pesar\nEm casa a mãe sozinha põe-se de joelhos a orar\n\nTrês longos dias se passaram até chegarem ao lugar\nOnde Deus pedia que se erguesse o altar\nDeitando o querido filho, ergue bem alto o punhal\nMas Deus seu nome chama\nAbraão meu servo amado, aqui está o cordeiro\nSeu filho vai pra casa com você\n\nVem, entrega tua vida\nO teu melhor ao Salvador\nVem, submisso e confia nas maravilhas do Senhor\n\nVoltou completar alegria e o coração obedeceu\nMesmo na batalha a confiança não cedeu\nTeríamos também coragem de ser fiéis até o fim\nPor mais louco que pareça, seu amor jamais nos deixa\nSeu sangue nos deu vida, não há razão nenhuma pra temer\n\nVem, entrega tua vida\nO teu melhor ao Salvador\nVem, submisso e confia nas maravilhas do Senhor\n\nVem, entrega tua vida\nO teu melhor ao Salvador\nVem, submisso e confia nas maravilhas do Senhor",
     "audios": {
-      "playback": "audios/musica_1796773541_playback.mp3",
-      "tenor1": "audios/musica_1796773541_tenor1.mp3",
-      "tenor2": "audios/musica_1796773541_tenor2.mp3",
-      "baritono": "audios/musica_1796773541_baritono.mp3",
-      "baixo": "audios/musica_1796773541_baixo.mp3"
+      "playback": "audios/musica_1796773541_playback.webm",
+      "tenor1": "audios/musica_1796773541_tenor1.webm",
+      "tenor2": "audios/musica_1796773541_tenor2.webm",
+      "baritono": "audios/musica_1796773541_baritono.webm",
+      "baixo": "audios/musica_1796773541_baixo.webm"
     },
     "offsets": {
       "tenor1": 0.51,
@@ -108,7 +108,13 @@
       "tenor2": "https://youtu.be/HgYHdhvJvRg?si=jBzhXplkYW2AQigC",
       "baritono": "https://youtu.be/Gr-H-GmlKkI?si=z7AJlqXT70ejXhaw",
       "baixo": "https://youtu.be/nnwta7m4IJI?si=My5XKNBFkHF2AMeP"
-    }
+    },
+    "trechos": [
+      {
+        "nome": "Vem entrega...",
+        "tempo": 122.5
+      }
+    ]
   },
   {
     "id": "musica_1796775138",
@@ -133,7 +139,13 @@
       "tenor2": "https://youtu.be/FmAxTL0VxZc?si=tp5oBQ827VKyr5_V",
       "baritono": "https://youtu.be/KpnbdiCl4MM?si=E82RsVvKpxdYN1aP",
       "baixo": "https://youtu.be/aSsiu76qXHA?si=-i-R3qKhUI-0dNcF"
-    }
+    },
+    "trechos": [
+      {
+        "nome": "De que lado estou...",
+        "tempo": 63
+      }
+    ]
   },
   {
     "id": "musica_1796821872",
