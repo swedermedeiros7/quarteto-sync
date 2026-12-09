@@ -108,7 +108,13 @@
       "tenor2": "https://youtu.be/HgYHdhvJvRg?si=jBzhXplkYW2AQigC",
       "baritono": "https://youtu.be/Gr-H-GmlKkI?si=z7AJlqXT70ejXhaw",
       "baixo": "https://youtu.be/nnwta7m4IJI?si=My5XKNBFkHF2AMeP"
-    }
+    },
+    "trechos": [
+      {
+        "nome": "Vem entrega...",
+        "tempo": 122.5
+      }
+    ]
   },
   {
     "id": "musica_1796775138",
