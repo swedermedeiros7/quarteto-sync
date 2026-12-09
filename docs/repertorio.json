@@ -171,5 +171,30 @@
       "baritono": "https://youtu.be/XK-RPCH-e8E?si=wMD1sqng_gsri6DA",
       "baixo": "https://youtu.be/qhqJ4N6ALtA?si=y_kgyGmmjKiELt_r"
     }
+  },
+  {
+    "id": "musica_1796856907",
+    "titulo": "Vaso de Alabastro",
+    "letra": "Foi muito tempo pra juntar\nEconomias e comprar\nVaso de alabastro\nFrasco do puro amor\nPara ungir o seu Senhor\n\nFoi em Betânia num jantar\nQue ela chegou sem se notar\nAjoelhou-se aos pés do Mestre\nE o vaso quebrou\nE o perfume se espalhou\n\nEu sou um vaso de alabastro\nSou o perfume do Senhor\nMeu grande preço\nFoi pago na cruz\nPra perfumar, vou me quebrar\nAos pés de Jesus\n\nNuvens se formam como um véu\nSão corações clamando ao céu\nSe existe um Deus no alto\nEu já cansei de cair\nManda um vaso pra me ungir\n\nEu sou um vaso de alabastro\nSou o perfume do Senhor\nMeu grande preço\nFoi pago na cruz\nPra perfumar, vou me quebrar\nAos pés de Jesus\n\nQuando o mundo te desprezar\nE não puder achar saída\nMe deixe te perfumar\nEu vou te levar\nAos pés do Senhor\n\nEu sou um vaso de alabastro\nSou o perfume do Senhor\nMeu grande preço\nFoi pago na cruz\nPra perfumar, vou me quebrar\nAos pés de Jesus",
+    "audios": {
+      "playback": "audios/musica_1796856907_playback.webm",
+      "tenor1": "audios/musica_1796856907_tenor1.webm",
+      "tenor2": "audios/musica_1796856907_tenor2.webm",
+      "baritono": "audios/musica_1796856907_baritono.webm",
+      "baixo": "audios/musica_1796856907_baixo.webm"
+    },
+    "offsets": {
+      "tenor1": 0,
+      "tenor2": 0,
+      "baritono": 0,
+      "baixo": 0
+    },
+    "links": {
+      "playback": "https://youtu.be/249Acicbe1Q?si=P7LPOaCpFEjVwk_Q",
+      "tenor1": "https://youtu.be/ogD4ZF69QS8?si=KiYmqZG9Wqh6ng62",
+      "tenor2": "https://youtu.be/r0VuWa1eNk0?si=TI93JP_miXDU-Viq",
+      "baritono": "https://youtu.be/FbjkwMUXZ8s?si=VpSBvNhh4shIp48s",
+      "baixo": "https://youtu.be/crd7Goe5LPw?si=wcNUTjApPIEwOtkJ"
+    }
   }
 ]
