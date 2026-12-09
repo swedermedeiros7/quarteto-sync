@@ -82,6 +82,9 @@
           <button type="button" id="btn-change-voice" class="btn-change-voice">⇄ Trocar Voz</button>
         </div>
         <h2 id="stage-song-title" class="song-title">Nenhuma música carregada</h2>
+        <div class="stage-sync-row">
+          <span id="clock-sync-badge" class="clock-sync-badge is-calibrating" role="status">⏱️ Calibrando relógio...</span>
+        </div>
       </header>
 
       <div class="stage-toolbar">
@@ -120,6 +123,15 @@
           >
           <span id="volume-value" class="volume-value">100%</span>
         </label>
+
+        <div class="bt-comp-control" role="group" aria-label="Compensação de fone ou Bluetooth">
+          <span class="bt-comp-label">🎧 Compensação Fone/Bluetooth</span>
+          <div class="bt-comp-actions">
+            <button type="button" id="btn-bt-minus" class="bt-comp-btn">-50ms</button>
+            <span id="bt-comp-value" class="bt-comp-value">0 ms</span>
+            <button type="button" id="btn-bt-plus" class="bt-comp-btn">+50ms</button>
+          </div>
+        </div>
       </div>
 
       <div id="lyrics-container" class="lyrics-container">
@@ -133,7 +145,7 @@
   <!-- OVERLAY DE CONTAGEM REGRESSIVA -->
   <div id="countdown-overlay" class="countdown-overlay" hidden aria-live="assertive" role="dialog" aria-label="Contagem regressiva">
     <div class="countdown-card">
-      <span id="countdown-number" class="countdown-number">3</span>
+      <span id="countdown-number" class="countdown-number">4</span>
       <span class="countdown-label">Prepare-se...</span>
     </div>
   </div>

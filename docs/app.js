@@ -5,6 +5,8 @@
   const DRIFT_THRESHOLD_SECONDS = 0.06;
   const RECONNECT_DELAY_MS = 3000;
   const DEVICE_ID_STORAGE_KEY = 'quarteto_device_id';
+  const BT_COMP_STORAGE_KEY = 'quarteto_bt_comp_ms';
+  const MAX_VALID_RTT_MS = 1500;
   const AUDIO_CACHE_NAME = 'quarteto-sync-audio-v1';
 
   function getOrCreateDeviceId() {
@@ -44,6 +46,7 @@
   const activeVoiceBadge = document.getElementById('active-voice-badge');
   const btnChangeVoice = document.getElementById('btn-change-voice');
   const stageSongTitleEl = document.getElementById('stage-song-title');
+  const clockSyncBadgeEl = document.getElementById('clock-sync-badge');
   const audioReadyBanner = document.getElementById('audio-ready-banner');
   const playbackDotEl = document.getElementById('playback-dot');
   const playbackStatusEl = document.getElementById('playback-status');
@@ -53,6 +56,9 @@
   const directorMuteBanner = document.getElementById('director-mute-banner');
   const volumeSlider = document.getElementById('volume-slider');
   const volumeValueEl = document.getElementById('volume-value');
+  const btnBtMinus = document.getElementById('btn-bt-minus');
+  const btnBtPlus = document.getElementById('btn-bt-plus');
+  const btCompValueEl = document.getElementById('bt-comp-value');
   const lyricsContainer = document.getElementById('lyrics-container');
   const lyricsTextEl = document.getElementById('lyrics-text');
 
@@ -66,9 +72,22 @@
   let reconnectTimer = null;
   let voiceTransitionTimer = null;
 
+  function loadBluetoothCompMs() {
+    try {
+      const raw = localStorage.getItem(BT_COMP_STORAGE_KEY);
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed)) {
+        return Math.max(-1000, Math.min(1000, Math.round(parsed)));
+      }
+    } catch (_) {}
+    return 0;
+  }
+
   let clockOffsetMs = 0;
   let hasClockSync = false;
-  let bestInitialRtt = Infinity;
+  let bestClockRtt = Infinity;
+  let lastClockRtt = null;
+  let clockSyncBurstTimers = [];
   let lastProcessedCommandSeq = 0;
 
   let occupiedVoices = {};
@@ -77,9 +96,12 @@
 
   let audioContext = null;
   let gainNode = null;
+  let keepAliveOsc = null;
+  let keepAliveGain = null;
   let audioBuffer = null;
   let currentSource = null;
   let currentVolume = 1;
+  let bluetoothCompMs = loadBluetoothCompMs();
 
   let loadToken = 0;
   let loadedMusicaId = null;
@@ -152,22 +174,39 @@
     return Date.now() + clockOffsetMs;
   }
 
-  function updateClockOffsetSample(sampleOffset, rtt, preferLowRtt = false) {
-    if (!Number.isFinite(sampleOffset) || !Number.isFinite(rtt) || rtt < 0 || rtt > 1500) {
+  function updateClockSyncBadge() {
+    if (!clockSyncBadgeEl) return;
+    clockSyncBadgeEl.classList.remove('is-calibrating', 'is-synced', 'is-high-rtt');
+
+    if (!hasClockSync || !Number.isFinite(bestClockRtt)) {
+      clockSyncBadgeEl.textContent = '⏱️ Calibrando relógio...';
+      clockSyncBadgeEl.classList.add('is-calibrating');
       return;
     }
-    if (preferLowRtt) {
-      if (rtt <= bestInitialRtt) {
-        bestInitialRtt = rtt;
-        clockOffsetMs = hasClockSync ? (clockOffsetMs * 0.5) + (sampleOffset * 0.5) : sampleOffset;
-        hasClockSync = true;
-      }
+
+    const rttMs = Math.round(lastClockRtt !== null ? Math.min(lastClockRtt, bestClockRtt * 1.5) : bestClockRtt);
+    clockSyncBadgeEl.textContent = `⏱️ Sincronizado (${rttMs}ms)`;
+    clockSyncBadgeEl.classList.add(rttMs > 250 ? 'is-high-rtt' : 'is-synced');
+  }
+
+  function updateClockOffsetSample(sampleOffset, rtt) {
+    if (!Number.isFinite(sampleOffset) || !Number.isFinite(rtt) || rtt < 0 || rtt > MAX_VALID_RTT_MS) {
       return;
     }
-    clockOffsetMs = hasClockSync
-      ? (clockOffsetMs * 0.75) + (sampleOffset * 0.25)
-      : sampleOffset;
-    hasClockSync = true;
+
+    lastClockRtt = Math.round(rtt);
+
+    if (!hasClockSync || rtt <= bestClockRtt) {
+      bestClockRtt = rtt;
+      clockOffsetMs = hasClockSync
+        ? (clockOffsetMs * 0.3) + (sampleOffset * 0.7)
+        : sampleOffset;
+      hasClockSync = true;
+    } else if (rtt <= (bestClockRtt * 1.35) + 25) {
+      clockOffsetMs = (clockOffsetMs * 0.85) + (sampleOffset * 0.15);
+    }
+
+    updateClockSyncBadge();
   }
 
   function shouldProcessCommand(msg) {
@@ -237,17 +276,44 @@
   }
 
   // =========================================================
-  // SINCRONIZAÇÃO DE RELÓGIO (PING / PONG)
+  // SINCRONIZAÇÃO DE RELÓGIO (NTP BURST SYNC_PING / SYNC_PONG)
   // =========================================================
-  function sendPing() {
-    sendToHost({ acao: 'PING', t0: Date.now() });
+  function clearClockSyncBurst() {
+    for (const timerId of clockSyncBurstTimers) {
+      clearTimeout(timerId);
+    }
+    clockSyncBurstTimers = [];
+  }
+
+  function sendSyncPing() {
+    sendToHost({ acao: 'SYNC_PING', clientSentAt: Date.now() });
   }
 
   function startClockSyncBurst() {
-    bestInitialRtt = Infinity;
-    sendPing();
-    setTimeout(sendPing, 250);
-    setTimeout(sendPing, 500);
+    clearClockSyncBurst();
+    bestClockRtt = Infinity;
+    lastClockRtt = null;
+    updateClockSyncBadge();
+
+    sendSyncPing();
+    clockSyncBurstTimers.push(
+      setTimeout(sendSyncPing, 250),
+      setTimeout(sendSyncPing, 500),
+      setTimeout(sendSyncPing, 750)
+    );
+  }
+
+  function handleSyncPong(msg) {
+    if (typeof msg.echoClientSentAt !== 'number' || typeof msg.serverTimestamp !== 'number') {
+      return;
+    }
+    const now = Date.now();
+    const rtt = now - msg.echoClientSentAt;
+    if (rtt < 0 || rtt > MAX_VALID_RTT_MS) return;
+
+    const estimatedServerNow = msg.serverTimestamp + (rtt / 2);
+    const sampleOffset = estimatedServerNow - now;
+    updateClockOffsetSample(sampleOffset, rtt);
   }
 
   function handlePong(msg) {
@@ -255,12 +321,71 @@
     const now = Date.now();
     const rtt = now - msg.t0;
     const offset = msg.serverTime - ((now + msg.t0) / 2);
-    updateClockOffsetSample(offset, rtt, true);
+    updateClockOffsetSample(offset, rtt);
   }
 
   // =========================================================
-  // WEB AUDIO API
+  // WEB AUDIO API + KEEP-ALIVE + COMPENSAÇÃO BLUETOOTH
   // =========================================================
+  function startAudioKeepAlive() {
+    ensureAudioContext();
+    if (!audioContext || keepAliveOsc) return;
+    try {
+      const osc = audioContext.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(20, audioContext.currentTime);
+
+      const gain = audioContext.createGain();
+      gain.gain.setValueAtTime(0.00001, audioContext.currentTime);
+
+      osc.connect(gain);
+      gain.connect(audioContext.destination);
+      osc.start();
+
+      keepAliveOsc = osc;
+      keepAliveGain = gain;
+    } catch (_) {}
+  }
+
+  function stopAudioKeepAlive() {
+    if (keepAliveOsc) {
+      try {
+        keepAliveOsc.stop();
+        keepAliveOsc.disconnect();
+      } catch (_) {}
+      keepAliveOsc = null;
+    }
+    if (keepAliveGain) {
+      try {
+        keepAliveGain.disconnect();
+      } catch (_) {}
+      keepAliveGain = null;
+    }
+  }
+
+  function getEffectiveVoiceOffset() {
+    return voiceOffset + (bluetoothCompMs / 1000);
+  }
+
+  function renderBluetoothCompUI() {
+    if (!btCompValueEl) return;
+    const prefix = bluetoothCompMs > 0 ? '+' : '';
+    btCompValueEl.textContent = `${prefix}${bluetoothCompMs} ms`;
+    btCompValueEl.classList.toggle('is-active', bluetoothCompMs !== 0);
+  }
+
+  function adjustBluetoothComp(deltaMs) {
+    bluetoothCompMs = Math.max(-1000, Math.min(1000, bluetoothCompMs + deltaMs));
+    try {
+      localStorage.setItem(BT_COMP_STORAGE_KEY, String(bluetoothCompMs));
+    } catch (_) {}
+    renderBluetoothCompUI();
+
+    if (isPlaying && audioContext && audioBuffer) {
+      const currentMasterPos = Math.max(0, audioContext.currentTime - playbackStartCtxTime);
+      startBufferAtContextTime(audioContext.currentTime, currentMasterPos);
+    }
+  }
   function ensureAudioContext() {
     if (!audioContext) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -401,7 +526,7 @@
     if (!audioContext || !gainNode || !audioBuffer) return;
 
     const safePlaybackOffset = Math.max(0, Number(audioOffsetSec) || 0);
-    const targetVoicePos = safePlaybackOffset + voiceOffset;
+    const targetVoicePos = safePlaybackOffset + getEffectiveVoiceOffset();
 
     if (targetVoicePos >= audioBuffer.duration) {
       stopSourceNode();
@@ -454,7 +579,7 @@
       return;
     }
 
-    const digit = Math.max(1, Math.ceil(remainingMs / 1000));
+    const digit = Math.max(1, Math.min(4, Math.ceil(remainingMs / 1000)));
     countdownOverlay.hidden = false;
 
     if (digit !== lastCountdownDigit) {
@@ -527,7 +652,7 @@
     if (
       drift > DRIFT_THRESHOLD_SECONDS &&
       tempoAtual >= 0 &&
-      (tempoAtual + voiceOffset) < audioBuffer.duration
+      (tempoAtual + getEffectiveVoiceOffset()) < audioBuffer.duration
     ) {
       startBufferAtContextTime(audioContext.currentTime, tempoAtual);
     }
@@ -671,7 +796,7 @@
             snapshot.currentOffset,
             snapshot.serverTimestamp
           );
-          if ((compensated + voiceOffset) < audioBuffer.duration) {
+          if ((compensated + getEffectiveVoiceOffset()) < audioBuffer.duration) {
             startBufferAtContextTime(audioContext.currentTime, compensated);
             setPlaybackStatus('▶ Tocando ao vivo sincronizado com o diretor', 'playing');
           }
@@ -769,6 +894,7 @@
     }
     screenLobby.hidden = true;
     screenStage.hidden = false;
+    startAudioKeepAlive();
     requestWakeLock();
 
     if (pendingSong) {
@@ -785,6 +911,7 @@
     }
 
     stopPlayback(true);
+    stopAudioKeepAlive();
 
     if (notifyHost && selectedVoice) {
       sendToHost({ acao: 'SAIR_VOZ', voz: selectedVoice, deviceId });
@@ -835,6 +962,11 @@
     if (!msg || typeof msg !== 'object') return;
 
     const acao = msg.acao;
+
+    if (acao === 'SYNC_PONG') {
+      handleSyncPong(msg);
+      return;
+    }
 
     if (acao === 'PONG') {
       handlePong(msg);
@@ -968,12 +1100,15 @@
           : (typeof msg.tempoAtual === 'number' ? msg.tempoAtual : 0);
         pausedOffset = Math.max(0, offsetSegundos);
 
+        const showJumpCountdown = typeof msg.targetTimestamp === 'number' &&
+          (msg.targetTimestamp - getSyncedNow()) > 1500;
+
         if (expectedMusicaId && loadedMusicaId !== expectedMusicaId) {
           stopLocalAudio(false);
           pendingCountdown = {
             targetTimestamp: msg.targetTimestamp,
             startOffset: pausedOffset,
-            showCountdown: false,
+            showCountdown: showJumpCountdown,
             musicaId: expectedMusicaId,
           };
           setPlaybackStatus('⏳ Baixando e preparando sua guia de voz...', 'loading');
@@ -984,7 +1119,7 @@
         }
 
         updateTimeDisplay(pausedOffset);
-        schedulePlaybackAt(msg.targetTimestamp, pausedOffset, false);
+        schedulePlaybackAt(msg.targetTimestamp, pausedOffset, showJumpCountdown);
         break;
       }
 
@@ -1029,7 +1164,7 @@
       case 'HEARTBEAT': {
         const clientNow = Date.now();
 
-        // Calibração NTP (4 timestamps) se o servidor devolveu os tempos da amostra anterior
+        // Calibração NTP com eco de timestamp no HEARTBEAT
         if (
           typeof msg.echoClientSentAt === 'number' &&
           typeof msg.echoServerReceivedAt === 'number' &&
@@ -1041,10 +1176,19 @@
           const t4 = clientNow;
           const rtt = (t4 - t1) - (t3 - t2);
           const sampleOffset = ((t2 - t1) + (t3 - t4)) / 2;
-          updateClockOffsetSample(sampleOffset, rtt, false);
+          updateClockOffsetSample(sampleOffset, rtt);
+        } else if (
+          typeof msg.echoClientSentAt === 'number' &&
+          typeof msg.serverTimestamp === 'number'
+        ) {
+          const rtt = clientNow - msg.echoClientSentAt;
+          const estimatedServerNow = msg.serverTimestamp + (rtt / 2);
+          const sampleOffset = estimatedServerNow - clientNow;
+          updateClockOffsetSample(sampleOffset, rtt);
         } else if (typeof msg.serverTimestamp === 'number' && !hasClockSync) {
           clockOffsetMs = msg.serverTimestamp - clientNow;
           hasClockSync = true;
+          updateClockSyncBadge();
         }
 
         sendToHost({
@@ -1163,7 +1307,7 @@
             !loadingMusicaId &&
             songMatches &&
             compensatedPos >= 0 &&
-            (compensatedPos + voiceOffset) < audioBuffer.duration
+            (compensatedPos + getEffectiveVoiceOffset()) < audioBuffer.duration
           ) {
             startBufferAtContextTime(audioContext.currentTime, compensatedPos);
             setPlaybackStatus('▶ Tocando ao vivo sincronizado com o diretor', 'playing');
@@ -1226,6 +1370,11 @@
     nextConn.on('close', () => {
       if (conn !== nextConn) return;
       conn = null;
+      clearClockSyncBurst();
+      hasClockSync = false;
+      bestClockRtt = Infinity;
+      lastClockRtt = null;
+      updateClockSyncBadge();
       setConnectionState('connecting', 'Reconectando ao diretor...');
       scheduleReconnect();
     });
@@ -1233,6 +1382,11 @@
     nextConn.on('error', (err) => {
       console.error('Erro na conexão com o host:', err);
       if (conn !== nextConn) return;
+      clearClockSyncBurst();
+      hasClockSync = false;
+      bestClockRtt = Infinity;
+      lastClockRtt = null;
+      updateClockSyncBadge();
       setConnectionState('error', 'Diretor indisponível — tentando...');
       scheduleReconnect();
     });
@@ -1283,8 +1437,16 @@
     updateVolume(event.target.value);
   });
 
+  if (btnBtMinus) {
+    btnBtMinus.addEventListener('click', () => adjustBluetoothComp(-50));
+  }
+  if (btnBtPlus) {
+    btnBtPlus.addEventListener('click', () => adjustBluetoothComp(50));
+  }
+
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && !screenStage.hidden) {
+      startAudioKeepAlive();
       requestWakeLock();
       if (audioContext && audioContext.state === 'suspended') {
         audioContext.resume().catch(() => {});
@@ -1293,12 +1455,16 @@
   });
 
   window.addEventListener('pagehide', () => {
+    clearClockSyncBurst();
+    stopAudioKeepAlive();
     if (selectedVoice) {
       sendToHost({ acao: 'SAIR_VOZ', voz: selectedVoice, deviceId });
     }
   });
 
   renderVoiceCards();
+  renderBluetoothCompUI();
+  updateClockSyncBadge();
   updateVolume(volumeSlider.value);
   initPeer();
 })();

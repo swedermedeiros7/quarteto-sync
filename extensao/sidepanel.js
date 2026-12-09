@@ -4,8 +4,8 @@
   const HOST_ID = 'quarteto-regente-sync';
   const DEFAULT_REPO = 'swedermedeiros7/quarteto-sync';
   const WORKFLOW_FILE = 'converter-audios.yml';
-  const COUNTDOWN_MS = 3000;
-  const HEARTBEAT_INTERVAL_MS = 1500;
+  const COUNTDOWN_MS = 4500;
+  const HEARTBEAT_INTERVAL_MS = 1200;
   const VOICE_STALE_TIMEOUT_MS = 7000;
   const WORKFLOW_POLL_MS = 5000;
   const AUDIO_CACHE_NAME = 'quarteto-sync-audio-v1';
@@ -48,6 +48,10 @@
   const pcVolumeValueEl = document.getElementById('pc-volume-value');
   const alignSection = document.getElementById('align-section');
   const alignStatusEl = document.getElementById('align-status');
+  const previewActiveVoiceLabelEl = document.getElementById('preview-active-voice-label');
+  const btnPreviewPlay = document.getElementById('btn-preview-play');
+  const btnPreviewPause = document.getElementById('btn-preview-pause');
+  const btnPreviewRestart = document.getElementById('btn-preview-restart');
   const alignZoomButtons = Array.from(document.querySelectorAll('.align-zoom-btn'));
   const alignGuideTimeEl = document.getElementById('align-guide-time');
   const alignVolPlaybackSlider = document.getElementById('align-vol-playback');
@@ -163,6 +167,8 @@
   const voicePeaks = { tenor1: null, tenor2: null, baritono: null, baixo: null };
   let activeDrag = null;
   let previewVoice = null;
+  let previewIsPlaying = false;
+  let previewPausedAtSec = null;
   let previewPlaybackVolume = 1.0;
   let previewVoiceVolume = 1.0;
   let previewPlaybackGainNode = null;
@@ -464,48 +470,61 @@
   }
 
   function renderSemaphore() {
+    let occupiedCount = 0;
     for (const light of voiceLights) {
       const voz = light.dataset.voz;
       const entry = vozesConectadas[voz];
       const occupied = Boolean(entry);
       const muted = Boolean(vozesSilenciadas[voz]);
+      if (occupied) {
+        occupiedCount += 1;
+      }
 
       light.classList.toggle('online', occupied);
       light.classList.toggle('muted', muted);
 
+      const toggleBtn = light.querySelector('.voice-toggle-btn');
       const stateEl = light.querySelector('.light-state');
       const readyEl = light.querySelector('.voice-ready-badge');
       const iconEl = light.querySelector('.voice-mute-icon');
       const releaseBtn = light.querySelector('.voice-release-btn');
 
+      const stateLabel = muted
+        ? (occupied ? 'Silenciada' : 'Livre (Mudo)')
+        : (occupied ? 'Ativa' : 'Livre');
+
       if (stateEl) {
-        if (muted) {
-          stateEl.textContent = occupied ? 'Silenciada' : 'Livre (Mudo)';
-        } else {
-          stateEl.textContent = occupied ? 'Ativa' : 'Livre';
-        }
+        stateEl.textContent = stateLabel;
       }
+
+      let readySuffix = '';
       if (readyEl) {
         if (occupied && selectedSong) {
           const isReady = entry.loadedMusicaId === selectedSong.id;
           readyEl.hidden = false;
           readyEl.className = `voice-ready-badge ${isReady ? 'is-ready' : 'is-loading'}`;
-          readyEl.textContent = isReady ? '✅ Pronta' : '⏳ Baixando...';
+          readyEl.textContent = isReady ? '✅' : '⏳';
+          readyEl.title = isReady ? 'Música pronta neste celular' : 'Baixando música neste celular...';
+          readySuffix = isReady ? ' • Pronta' : ' • Baixando';
         } else {
           readyEl.hidden = true;
           readyEl.className = 'voice-ready-badge';
           readyEl.textContent = '';
         }
       }
+      if (toggleBtn) {
+        toggleBtn.title = `${VOICE_LABELS[voz] || voz} — ${stateLabel}${readySuffix} (clique p/ silenciar)`;
+      }
       if (iconEl) {
-        iconEl.textContent = muted ? '🔇' : '🔊';
+        iconEl.hidden = !muted;
+        iconEl.textContent = '🔇';
       }
       if (releaseBtn) {
         releaseBtn.hidden = !occupied;
       }
     }
-    const total = connections.size;
-    connectedCountEl.textContent = `${total} ${total === 1 ? 'conectado' : 'conectados'}`;
+    connectedCountEl.textContent = `${occupiedCount}/${VOICES.length}`;
+    connectedCountEl.title = `${connections.size} ${connections.size === 1 ? 'conexão ativa' : 'conexões ativas'}`;
     renderSyncValidationBar();
   }
 
@@ -659,6 +678,20 @@
       : null;
 
     switch (msg.acao) {
+      case 'SYNC_PING':
+        for (const voz of VOICES) {
+          const entry = vozesConectadas[voz];
+          if (entry && (entry.peerId === conn.peer || (msgDeviceId && entry.deviceId === msgDeviceId))) {
+            entry.lastSeen = Date.now();
+          }
+        }
+        conn.send({
+          acao: 'SYNC_PONG',
+          echoClientSentAt: msg.clientSentAt,
+          serverTimestamp: Date.now(),
+        });
+        break;
+
       case 'PING':
         for (const voz of VOICES) {
           const entry = vozesConectadas[voz];
@@ -1043,8 +1076,11 @@
     syncScrubberUI(pos, duration);
 
     btnPlay.textContent = !isPlaying && tempoAtualSegundos > 0
-      ? '▶ CONTINUAR (3, 2, 1)'
-      : '▶ LIBERAR SOM (3, 2, 1)';
+      ? '▶ Cont.'
+      : '▶ Liberar';
+    btnPlay.title = !isPlaying && tempoAtualSegundos > 0
+      ? 'Continuar ensaio nos celulares (4, 3, 2, 1)'
+      : 'Liberar som sincronizado para celulares (4, 3, 2, 1)';
 
     btnPlay.disabled = !playbackBuffer;
     btnPause.disabled = !playbackBuffer || !isPlaying;
@@ -1089,7 +1125,7 @@
       return;
     }
 
-    const digit = Math.max(1, Math.ceil(remainingMs / 1000));
+    const digit = Math.max(1, Math.min(4, Math.ceil(remainingMs / 1000)));
     countdownOverlay.hidden = false;
 
     if (digit !== lastCountdownDigit) {
@@ -1166,14 +1202,14 @@
     setPlaybackStatus(
       offsetSegundos > 0
         ? `Contagem regressiva a partir de ${formatTime(offsetSegundos)}...`
-        : 'Contagem regressiva 3, 2, 1...',
+        : 'Contagem regressiva 4, 3, 2, 1...',
       'ready'
     );
     renderCountdownLoop(targetTimestamp);
     updatePlaybackTimerLoop();
   }
 
-  async function jumpSyncedPlayback(targetOffsetSec, leadMs = 300) {
+  async function jumpSyncedPlayback(targetOffsetSec) {
     if (!playbackBuffer) return;
     ensureAudioContext();
     if (audioContext.state === 'suspended') {
@@ -1194,7 +1230,7 @@
     stopLocalPlayback(true);
     tempoAtualSegundos = offsetSegundos;
 
-    const targetTimestamp = Date.now() + leadMs;
+    const targetTimestamp = Date.now() + COUNTDOWN_MS;
     broadcastCommand({
       acao: 'JUMP_NOW',
       targetTimestamp,
@@ -1223,7 +1259,8 @@
     };
 
     source.start(startCtxTime, offsetSegundos);
-    setPlaybackStatus(`Tocando a partir de ${formatTime(offsetSegundos)}!`, 'playing');
+    setPlaybackStatus(`Contagem regressiva para ${formatTime(offsetSegundos)}...`, 'ready');
+    renderCountdownLoop(targetTimestamp);
     updatePlaybackTimerLoop();
   }
 
@@ -1710,14 +1747,41 @@
       btnSaveOffsets.textContent = isSavingOffsets ? '⏳ Salvando...' : '💾 Salvar Alinhamento';
     }
 
+    const activeStudioVoice = (previewVoice && VOICES.includes(previewVoice))
+      ? previewVoice
+      : (VOICES.find((v) => Boolean(voiceBuffers[v])) || 'tenor1');
+    const canStudioPreview = Boolean(hasSong && playbackBuffer && voiceBuffers[activeStudioVoice]);
+    const isStudioPaused = !previewIsPlaying && previewPausedAtSec !== null;
+
+    if (previewActiveVoiceLabelEl) {
+      const voiceLabel = VOICE_LABELS[activeStudioVoice] || activeStudioVoice;
+      previewActiveVoiceLabelEl.textContent = isStudioPaused
+        ? `🎧 ${voiceLabel} • Pausado ${formatGuideTime(previewPausedAtSec)}`
+        : `🎧 ${voiceLabel}`;
+    }
+
+    if (btnPreviewPlay) {
+      btnPreviewPlay.disabled = !canStudioPreview || previewIsPlaying;
+      btnPreviewPlay.textContent = isStudioPaused ? '▶️ Continuar' : '▶️ Ouvir';
+    }
+    if (btnPreviewPause) {
+      btnPreviewPause.disabled = !previewIsPlaying;
+    }
+    if (btnPreviewRestart) {
+      btnPreviewRestart.disabled = !canStudioPreview;
+    }
+
     for (const trackEl of voiceTrackEls) {
       const voz = trackEl.dataset.voz;
       const val = typeof currentOffsets[voz] === 'number' ? currentOffsets[voz] : 0;
       const manualInput = trackEl.querySelector('.voice-offset-manual');
       const applyAllBtn = trackEl.querySelector('.btn-apply-all-offset');
       const previewBtn = trackEl.querySelector('.btn-preview-voice');
+      const pauseTrackBtn = trackEl.querySelector('.btn-preview-pause-voice');
+      const restartTrackBtn = trackEl.querySelector('.btn-preview-restart-voice');
       const canPreview = Boolean(hasSong && playbackBuffer && voiceBuffers[voz]);
-      const isPreviewingThis = previewVoice === voz;
+      const isPlayingThis = previewVoice === voz && previewIsPlaying;
+      const isPausedThis = previewVoice === voz && !previewIsPlaying && previewPausedAtSec !== null;
 
       if (manualInput) {
         manualInput.disabled = !hasSong;
@@ -1730,9 +1794,17 @@
         applyAllBtn.disabled = !hasSong;
       }
       if (previewBtn) {
-        previewBtn.disabled = !canPreview && !isPreviewingThis;
-        previewBtn.classList.toggle('is-playing', isPreviewingThis);
-        previewBtn.textContent = isPreviewingThis ? '⏹️ Parar' : '🎧 Ouvir com Playback';
+        previewBtn.disabled = !canPreview || isPlayingThis;
+        previewBtn.classList.toggle('is-playing', isPlayingThis);
+        previewBtn.textContent = isPlayingThis
+          ? '🔊 Ouvindo'
+          : (isPausedThis ? '▶️ Continuar' : '▶️ Ouvir');
+      }
+      if (pauseTrackBtn) {
+        pauseTrackBtn.disabled = !isPlayingThis;
+      }
+      if (restartTrackBtn) {
+        restartTrackBtn.disabled = !canPreview;
       }
     }
   }
@@ -1815,9 +1887,14 @@
   }
 
   function getPreviewMasterPosition() {
-    if (!previewVoice || !audioContext || !playbackBuffer) return null;
-    const elapsed = Math.max(0, audioContext.currentTime - previewStartCtxTime);
-    return previewStartMasterSec + elapsed;
+    if (previewIsPlaying && audioContext && playbackBuffer) {
+      const elapsed = Math.max(0, audioContext.currentTime - previewStartCtxTime);
+      return previewStartMasterSec + elapsed;
+    }
+    if (!previewIsPlaying && previewPausedAtSec !== null) {
+      return previewPausedAtSec;
+    }
+    return null;
   }
 
   function drawWaveformCanvas(canvas, peaks, options = {}) {
@@ -2024,7 +2101,7 @@
     }
   }
 
-  function stopAlignPreview() {
+  function disconnectPreviewAudioNodes() {
     if (manualPreviewRestartTimer !== null) {
       clearTimeout(manualPreviewRestartTimer);
       manualPreviewRestartTimer = null;
@@ -2061,13 +2138,36 @@
       } catch (_) {}
       previewVoiceGainNode = null;
     }
+  }
+
+  function stopAlignPreview() {
+    disconnectPreviewAudioNodes();
+    previewIsPlaying = false;
+    previewPausedAtSec = null;
     previewVoice = null;
     updateAlignUI();
     renderAllWaveforms();
   }
 
+  function pauseAlignPreview() {
+    if (!previewIsPlaying) return;
+    const currentPos = getPreviewMasterPosition();
+    disconnectPreviewAudioNodes();
+    previewIsPlaying = false;
+    const maxDur = playbackBuffer ? playbackBuffer.duration : (currentPos || 0);
+    previewPausedAtSec = currentPos !== null
+      ? Math.max(0, Math.min(maxDur, currentPos))
+      : alignGuideTimeSec;
+    updateAlignUI();
+    renderAllWaveforms();
+    setAlignFeedback(
+      `Pré-escuta pausada em ${formatGuideTime(previewPausedAtSec)} (${VOICE_LABELS[previewVoice] || ''}). Clique em ▶️ Continuar para retomar.`,
+      ''
+    );
+  }
+
   function updatePreviewLoop() {
-    if (!previewVoice || !audioContext || !playbackBuffer) return;
+    if (!previewIsPlaying || !previewVoice || !audioContext || !playbackBuffer) return;
 
     const previewPos = getPreviewMasterPosition();
     if (previewPos !== null) {
@@ -2086,20 +2186,34 @@
     previewRafId = requestAnimationFrame(updatePreviewLoop);
   }
 
-  async function startAlignPreview(voz) {
-    if (!VOICES.includes(voz) || !selectedSong) return;
+  async function startAlignPreview(voz = null, customStartSec = null) {
+    if (!selectedSong) return;
+    const targetVoz = (voz && VOICES.includes(voz))
+      ? voz
+      : (previewVoice || VOICES.find((v) => Boolean(voiceBuffers[v])) || 'tenor1');
+    if (!VOICES.includes(targetVoz)) return;
 
     if (isPlaying) {
       setAlignFeedback('Pause o ensaio ao vivo antes de usar a pré-escuta local no PC.', 'error');
       return;
     }
 
-    if (!playbackBuffer || !voiceBuffers[voz]) {
+    if (!playbackBuffer || !voiceBuffers[targetVoz]) {
       setAlignFeedback('Aguarde o carregamento das ondas desta voz para ouvir.', '');
       return;
     }
 
-    stopAlignPreview();
+    let startMasterSec;
+    if (typeof customStartSec === 'number' && Number.isFinite(customStartSec)) {
+      startMasterSec = customStartSec;
+    } else if (previewVoice === targetVoz && !previewIsPlaying && previewPausedAtSec !== null) {
+      startMasterSec = previewPausedAtSec;
+    } else {
+      startMasterSec = alignGuideTimeSec;
+    }
+    startMasterSec = Math.max(0, Math.min(playbackBuffer.duration - 0.1, startMasterSec));
+
+    disconnectPreviewAudioNodes();
     ensureAudioContext();
     if (audioContext.state === 'suspended') {
       try {
@@ -2107,10 +2221,9 @@
       } catch (_) {}
     }
 
-    if (!playbackBuffer || !voiceBuffers[voz] || isPlaying) return;
+    if (!playbackBuffer || !voiceBuffers[targetVoz] || isPlaying) return;
 
-    const startMasterSec = Math.max(0, Math.min(playbackBuffer.duration - 0.1, alignGuideTimeSec));
-    const offset = currentOffsets[voz] || 0;
+    const offset = currentOffsets[targetVoz] || 0;
     const voicePos = startMasterSec + offset;
 
     const visibleSec = getAlignVisibleSec();
@@ -2131,11 +2244,13 @@
     vGain.connect(audioContext.destination);
 
     const vSrc = audioContext.createBufferSource();
-    vSrc.buffer = voiceBuffers[voz];
+    vSrc.buffer = voiceBuffers[targetVoz];
     vSrc.connect(vGain);
 
     const startCtx = audioContext.currentTime + 0.04;
-    previewVoice = voz;
+    previewVoice = targetVoz;
+    previewIsPlaying = true;
+    previewPausedAtSec = null;
     previewPlaybackGainNode = pbGain;
     previewVoiceGainNode = vGain;
     previewPlaybackSource = pbSrc;
@@ -2152,16 +2267,36 @@
     pbSrc.start(startCtx, startMasterSec);
     if (voicePos < 0) {
       vSrc.start(startCtx + Math.abs(voicePos), 0);
-    } else if (voicePos < voiceBuffers[voz].duration) {
+    } else if (voicePos < voiceBuffers[targetVoz].duration) {
       vSrc.start(startCtx, voicePos);
     }
 
     updateAlignUI();
     updatePreviewLoop();
     setAlignFeedback(
-      `Pré-escuta: Playback + ${VOICE_LABELS[voz]} a partir de ${formatGuideTime(startMasterSec)} (offset ${offset >= 0 ? '+' : ''}${offset.toFixed(2)}s).`,
+      `Pré-escuta: Playback + ${VOICE_LABELS[targetVoz]} a partir de ${formatGuideTime(startMasterSec)} (offset ${offset >= 0 ? '+' : ''}${offset.toFixed(2)}s).`,
       ''
     );
+  }
+
+  function restartAlignPreviewFromStart(voz = null) {
+    if (!selectedSong) return;
+    const targetVoz = (voz && VOICES.includes(voz))
+      ? voz
+      : (previewVoice || VOICES.find((v) => Boolean(voiceBuffers[v])) || 'tenor1');
+    disconnectPreviewAudioNodes();
+    previewVoice = targetVoz;
+    previewIsPlaying = false;
+    previewPausedAtSec = null;
+    alignGuideTimeSec = 0;
+    alignViewStartSec = 0;
+    syncAlignPanControlsOnly();
+    updateAlignUI();
+    renderAllWaveforms();
+
+    if (playbackBuffer && voiceBuffers[targetVoz] && !isPlaying) {
+      startAlignPreview(targetVoz, 0);
+    }
   }
 
   function applyOffsetToAllVoices(sourceVoz) {
@@ -2170,8 +2305,9 @@
     for (const voz of VOICES) {
       setVoiceOffset(voz, val, true);
     }
-    if (previewVoice) {
-      startAlignPreview(previewVoice);
+    if (previewIsPlaying && previewVoice) {
+      const resumePos = getPreviewMasterPosition();
+      startAlignPreview(previewVoice, resumePos !== null ? resumePos : alignGuideTimeSec);
     }
     setAlignFeedback(
       `Deslocamento ${val >= 0 ? '+' : ''}${val.toFixed(2)}s aplicado a todas as 4 vozes. Clique em "Salvar Alinhamento" para gravar.`,
@@ -3124,6 +3260,18 @@
     btnSaveOffsets.addEventListener('click', saveOffsetsToGitHub);
   }
 
+  if (btnPreviewPlay) {
+    btnPreviewPlay.addEventListener('click', () => startAlignPreview(previewVoice));
+  }
+
+  if (btnPreviewPause) {
+    btnPreviewPause.addEventListener('click', pauseAlignPreview);
+  }
+
+  if (btnPreviewRestart) {
+    btnPreviewRestart.addEventListener('click', () => restartAlignPreviewFromStart(previewVoice));
+  }
+
   if (wavePlaybackCanvas) {
     wavePlaybackCanvas.addEventListener('pointerdown', (event) => {
       if (!selectedSong) return;
@@ -3133,10 +3281,11 @@
       const clickedSec = alignViewStartSec + (ratio * getAlignVisibleSec());
       const maxGuide = getAlignTotalDurationSec();
       alignGuideTimeSec = Number(Math.max(0, Math.min(maxGuide, clickedSec)).toFixed(2));
+      previewPausedAtSec = null;
       updateAlignUI();
       renderAllWaveforms();
-      if (previewVoice) {
-        startAlignPreview(previewVoice);
+      if (previewIsPlaying && previewVoice) {
+        startAlignPreview(previewVoice, alignGuideTimeSec);
       }
     });
   }
@@ -3146,6 +3295,8 @@
     const manualInput = trackEl.querySelector('.voice-offset-manual');
     const applyAllBtn = trackEl.querySelector('.btn-apply-all-offset');
     const previewBtn = trackEl.querySelector('.btn-preview-voice');
+    const pauseTrackBtn = trackEl.querySelector('.btn-preview-pause-voice');
+    const restartTrackBtn = trackEl.querySelector('.btn-preview-restart-voice');
     const canvas = trackEl.querySelector('.waveform-canvas-voice');
 
     if (manualInput) {
@@ -3157,14 +3308,15 @@
         const parsed = Number(raw.replace(',', '.'));
         if (!Number.isFinite(parsed)) return;
         setVoiceOffset(voz, parsed, true);
-        if (previewVoice === voz) {
+        if (previewIsPlaying && previewVoice === voz) {
           if (manualPreviewRestartTimer !== null) {
             clearTimeout(manualPreviewRestartTimer);
           }
           manualPreviewRestartTimer = setTimeout(() => {
             manualPreviewRestartTimer = null;
-            if (previewVoice === voz) {
-              startAlignPreview(voz);
+            if (previewIsPlaying && previewVoice === voz) {
+              const cur = getPreviewMasterPosition();
+              startAlignPreview(voz, cur !== null ? cur : alignGuideTimeSec);
             }
           }, 120);
         }
@@ -3180,8 +3332,9 @@
           setVoiceOffset(voz, parsed, true);
         }
         manualInput.value = (currentOffsets[voz] || 0).toFixed(2);
-        if (previewVoice === voz) {
-          startAlignPreview(voz);
+        if (previewIsPlaying && previewVoice === voz) {
+          const cur = getPreviewMasterPosition();
+          startAlignPreview(voz, cur !== null ? cur : alignGuideTimeSec);
         }
       });
 
@@ -3201,11 +3354,21 @@
 
     if (previewBtn) {
       previewBtn.addEventListener('click', () => {
-        if (previewVoice === voz) {
-          stopAlignPreview();
-        } else {
-          startAlignPreview(voz);
+        startAlignPreview(voz);
+      });
+    }
+
+    if (pauseTrackBtn) {
+      pauseTrackBtn.addEventListener('click', () => {
+        if (previewVoice === voz && previewIsPlaying) {
+          pauseAlignPreview();
         }
+      });
+    }
+
+    if (restartTrackBtn) {
+      restartTrackBtn.addEventListener('click', () => {
+        restartAlignPreviewFromStart(voz);
       });
     }
 
@@ -3214,6 +3377,11 @@
         if (!selectedSong || !voicePeaks[voz]) return;
         if (document.activeElement && document.activeElement.classList.contains('voice-offset-manual')) {
           document.activeElement.blur();
+        }
+        if (!previewIsPlaying && previewVoice !== voz) {
+          previewVoice = voz;
+          previewPausedAtSec = null;
+          updateAlignUI();
         }
         const rect = canvas.getBoundingClientRect();
         if (rect.width <= 0) return;
@@ -3246,8 +3414,9 @@
           canvas.releasePointerCapture(event.pointerId);
         } catch (_) {}
         setVoiceOffset(voz, currentOffsets[voz], true);
-        if (previewVoice === voz) {
-          startAlignPreview(voz);
+        if (previewIsPlaying && previewVoice === voz) {
+          const cur = getPreviewMasterPosition();
+          startAlignPreview(voz, cur !== null ? cur : alignGuideTimeSec);
         }
       };
 

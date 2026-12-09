@@ -45,124 +45,106 @@
     <main class="tab-content-area">
       <!-- ABA 1: ENSAIO AO VIVO -->
       <section id="tab-ensaio" class="tab-panel" role="tabpanel">
-        <div class="section-block">
-          <div class="section-header-row">
-            <h2>Semáforo das Vozes</h2>
-            <span id="connected-count" class="muted-tag">0 conectados</span>
+        <div class="compact-status-strip">
+          <div class="compact-song-group">
+            <strong id="current-song-name" class="compact-song-name" title="Nenhuma música selecionada">
+              Nenhuma música selecionada
+            </strong>
+            <div class="compact-live-actions">
+              <button
+                type="button"
+                id="btn-play"
+                class="btn-play btn-play-compact"
+                disabled
+                title="Liberar som sincronizado para celulares (4, 3, 2, 1)"
+              >▶ Liberar</button>
+              <button
+                type="button"
+                id="btn-pause"
+                class="btn-pause btn-mini-transport"
+                disabled
+                title="Pausar ensaio em todos os aparelhos"
+                aria-label="Pausar todos"
+              >⏸</button>
+              <button
+                type="button"
+                id="btn-reset"
+                class="btn-reset btn-mini-transport"
+                disabled
+                title="Zerar posição para o início (00:00)"
+                aria-label="Zerar para o início"
+              >⏮</button>
+            </div>
+            <span id="connected-count" class="compact-count-pill" title="Celulares conectados">0/4</span>
           </div>
-          <div class="voices-semaphore">
+
+          <div class="voices-semaphore voices-semaphore-compact" aria-label="Semáforo das 4 vozes">
             <div class="voice-light" data-voz="tenor1">
-              <button type="button" class="voice-toggle-btn" title="Alternar ativo/mudo para 1º Tenor">
+              <button type="button" class="voice-toggle-btn" title="1º Tenor — Livre (clique para silenciar)">
                 <span class="light-dot" aria-hidden="true"></span>
-                <span class="voice-text-col">
-                  <span class="light-name">1º Tenor</span>
-                  <span class="light-state">Livre</span>
-                  <span class="voice-ready-badge" hidden></span>
-                </span>
-                <span class="voice-mute-icon" aria-hidden="true">🔊</span>
+                <span class="light-name">1T</span>
+                <span class="voice-ready-badge" hidden></span>
+                <span class="voice-mute-icon" hidden aria-hidden="true">🔇</span>
               </button>
               <button type="button" class="voice-release-btn" hidden title="Destravar 1º Tenor" aria-label="Destravar 1º Tenor">×</button>
             </div>
+
             <div class="voice-light" data-voz="tenor2">
-              <button type="button" class="voice-toggle-btn" title="Alternar ativo/mudo para 2º Tenor">
+              <button type="button" class="voice-toggle-btn" title="2º Tenor — Livre (clique para silenciar)">
                 <span class="light-dot" aria-hidden="true"></span>
-                <span class="voice-text-col">
-                  <span class="light-name">2º Tenor</span>
-                  <span class="light-state">Livre</span>
-                  <span class="voice-ready-badge" hidden></span>
-                </span>
-                <span class="voice-mute-icon" aria-hidden="true">🔊</span>
+                <span class="light-name">2T</span>
+                <span class="voice-ready-badge" hidden></span>
+                <span class="voice-mute-icon" hidden aria-hidden="true">🔇</span>
               </button>
               <button type="button" class="voice-release-btn" hidden title="Destravar 2º Tenor" aria-label="Destravar 2º Tenor">×</button>
             </div>
+
             <div class="voice-light" data-voz="baritono">
-              <button type="button" class="voice-toggle-btn" title="Alternar ativo/mudo para Barítono">
+              <button type="button" class="voice-toggle-btn" title="Barítono — Livre (clique para silenciar)">
                 <span class="light-dot" aria-hidden="true"></span>
-                <span class="voice-text-col">
-                  <span class="light-name">Barítono</span>
-                  <span class="light-state">Livre</span>
-                  <span class="voice-ready-badge" hidden></span>
-                </span>
-                <span class="voice-mute-icon" aria-hidden="true">🔊</span>
+                <span class="light-name">Bar</span>
+                <span class="voice-ready-badge" hidden></span>
+                <span class="voice-mute-icon" hidden aria-hidden="true">🔇</span>
               </button>
               <button type="button" class="voice-release-btn" hidden title="Destravar Barítono" aria-label="Destravar Barítono">×</button>
             </div>
+
             <div class="voice-light" data-voz="baixo">
-              <button type="button" class="voice-toggle-btn" title="Alternar ativo/mudo para Baixo">
+              <button type="button" class="voice-toggle-btn" title="Baixo — Livre (clique para silenciar)">
                 <span class="light-dot" aria-hidden="true"></span>
-                <span class="voice-text-col">
-                  <span class="light-name">Baixo</span>
-                  <span class="light-state">Livre</span>
-                  <span class="voice-ready-badge" hidden></span>
-                </span>
-                <span class="voice-mute-icon" aria-hidden="true">🔊</span>
+                <span class="light-name">Bx</span>
+                <span class="voice-ready-badge" hidden></span>
+                <span class="voice-mute-icon" hidden aria-hidden="true">🔇</span>
               </button>
               <button type="button" class="voice-release-btn" hidden title="Destravar Baixo" aria-label="Destravar Baixo">×</button>
             </div>
           </div>
         </div>
 
-        <div class="section-block controls-card">
-          <div class="current-song-row">
-            <div class="current-song-meta">
-              <span class="meta-label">Música selecionada</span>
-              <strong id="current-song-name" class="current-song-name">Nenhuma música selecionada</strong>
-            </div>
-          </div>
+        <div id="sync-validation-bar" class="sync-validation-bar compact-validation-bar" hidden role="status" aria-live="polite"></div>
 
-          <div class="scrubber-block">
-            <div class="scrubber-track-wrap">
-              <div id="scrubber-ticks" class="scrubber-ticks" aria-hidden="true"></div>
-              <input
-                type="range"
-                id="playback-scrubber"
-                class="playback-scrubber"
-                min="0"
-                max="100"
-                step="0.1"
-                value="0"
-                disabled
-                aria-label="Posição da música"
-              >
-            </div>
-            <div class="scrubber-times">
-              <span id="playback-current-time">00:00</span>
-              <span id="playback-duration">00:00</span>
-            </div>
-          </div>
-
-          <p id="playback-status" class="playback-status">Selecione uma música no repertório abaixo.</p>
-
-          <div id="sync-validation-bar" class="sync-validation-bar" hidden role="status" aria-live="polite"></div>
-
-          <div class="transport-actions">
-            <button type="button" id="btn-play" class="btn-play" disabled>
-              ▶ LIBERAR SOM (3, 2, 1)
-            </button>
-            <div class="transport-secondary-row">
-              <button type="button" id="btn-pause" class="btn-pause" disabled>
-                ⏸ PAUSAR TODOS
-              </button>
-              <button type="button" id="btn-reset" class="btn-reset" disabled>
-                ⏮ ZERAR / INÍCIO
-              </button>
-            </div>
-          </div>
-
-          <label class="pc-volume-row" for="pc-volume-slider">
-            <span class="pc-volume-label">Playback PC</span>
-            <input type="range" id="pc-volume-slider" min="0" max="1" step="0.01" value="1">
-            <span id="pc-volume-value" class="pc-volume-value">100%</span>
-          </label>
-        </div>
-
-        <details id="align-section" class="section-block align-card">
-          <summary class="align-summary">
-            <span>🎛️ Alinhamento Visual das Vozes</span>
+        <details id="align-section" class="section-block align-card studio-hero" open>
+          <summary class="align-summary studio-hero-summary">
+            <span>🎛️ Estúdio de Alinhamento &amp; Pré-Escuta</span>
             <span id="align-status" class="muted-tag">0.00s</span>
           </summary>
 
           <div class="align-body">
+            <div class="align-preview-transport">
+              <span id="preview-active-voice-label" class="preview-voice-pill">🎧 1º Tenor</span>
+              <div class="preview-transport-btns" role="group" aria-label="Controles de pré-escuta no computador">
+                <button type="button" id="btn-preview-play" class="btn-studio-transport btn-studio-play" disabled>
+                  ▶️ Ouvir
+                </button>
+                <button type="button" id="btn-preview-pause" class="btn-studio-transport btn-studio-pause" disabled>
+                  ⏸️ Pausar
+                </button>
+                <button type="button" id="btn-preview-restart" class="btn-studio-transport btn-studio-restart" disabled>
+                  ⏮️ Reiniciar do Início
+                </button>
+              </div>
+            </div>
+
             <div class="align-toolbar">
               <div class="align-zoom-group" role="group" aria-label="Zoom horizontal da forma de onda">
                 <button type="button" class="align-zoom-btn active" data-zoom="1">1x</button>
@@ -203,7 +185,7 @@
             </div>
 
             <p id="align-feedback" class="align-feedback">
-              Selecione uma música e expanda este painel para alinhar visualmente as ondas.
+              Selecione uma música no repertório abaixo para alinhar visualmente e ouvir no fone.
             </p>
 
             <div id="waveform-tracks" class="waveform-tracks">
@@ -213,7 +195,7 @@
                   <span class="waveform-offset-badge is-master">FIXA</span>
                 </div>
                 <div class="waveform-canvas-wrap">
-                  <canvas id="wave-playback" class="waveform-canvas waveform-canvas-master" height="54"></canvas>
+                  <canvas id="wave-playback" class="waveform-canvas waveform-canvas-master" height="64"></canvas>
                 </div>
               </div>
 
@@ -240,11 +222,15 @@
                       title="Aplicar este deslocamento a todas as 4 vozes"
                       disabled
                     >📋 Aplicar a todas</button>
-                    <button type="button" class="btn-preview-voice" disabled>🎧 Ouvir com Playback</button>
+                    <div class="voice-preview-group">
+                      <button type="button" class="btn-preview-voice" disabled title="Ouvir ou continuar 1º Tenor com Playback">▶️ Ouvir</button>
+                      <button type="button" class="btn-preview-pause-voice" disabled title="Pausar pré-escuta">⏸️</button>
+                      <button type="button" class="btn-preview-restart-voice" disabled title="Reiniciar pré-escuta do início">⏮️</button>
+                    </div>
                   </div>
                 </div>
                 <div class="waveform-canvas-wrap">
-                  <canvas class="waveform-canvas waveform-canvas-voice" height="46"></canvas>
+                  <canvas class="waveform-canvas waveform-canvas-voice" height="54"></canvas>
                 </div>
               </div>
 
@@ -271,11 +257,15 @@
                       title="Aplicar este deslocamento a todas as 4 vozes"
                       disabled
                     >📋 Aplicar a todas</button>
-                    <button type="button" class="btn-preview-voice" disabled>🎧 Ouvir com Playback</button>
+                    <div class="voice-preview-group">
+                      <button type="button" class="btn-preview-voice" disabled title="Ouvir ou continuar 2º Tenor com Playback">▶️ Ouvir</button>
+                      <button type="button" class="btn-preview-pause-voice" disabled title="Pausar pré-escuta">⏸️</button>
+                      <button type="button" class="btn-preview-restart-voice" disabled title="Reiniciar pré-escuta do início">⏮️</button>
+                    </div>
                   </div>
                 </div>
                 <div class="waveform-canvas-wrap">
-                  <canvas class="waveform-canvas waveform-canvas-voice" height="46"></canvas>
+                  <canvas class="waveform-canvas waveform-canvas-voice" height="54"></canvas>
                 </div>
               </div>
 
@@ -302,11 +292,15 @@
                       title="Aplicar este deslocamento a todas as 4 vozes"
                       disabled
                     >📋 Aplicar a todas</button>
-                    <button type="button" class="btn-preview-voice" disabled>🎧 Ouvir com Playback</button>
+                    <div class="voice-preview-group">
+                      <button type="button" class="btn-preview-voice" disabled title="Ouvir ou continuar Barítono com Playback">▶️ Ouvir</button>
+                      <button type="button" class="btn-preview-pause-voice" disabled title="Pausar pré-escuta">⏸️</button>
+                      <button type="button" class="btn-preview-restart-voice" disabled title="Reiniciar pré-escuta do início">⏮️</button>
+                    </div>
                   </div>
                 </div>
                 <div class="waveform-canvas-wrap">
-                  <canvas class="waveform-canvas waveform-canvas-voice" height="46"></canvas>
+                  <canvas class="waveform-canvas waveform-canvas-voice" height="54"></canvas>
                 </div>
               </div>
 
@@ -333,16 +327,50 @@
                       title="Aplicar este deslocamento a todas as 4 vozes"
                       disabled
                     >📋 Aplicar a todas</button>
-                    <button type="button" class="btn-preview-voice" disabled>🎧 Ouvir com Playback</button>
+                    <div class="voice-preview-group">
+                      <button type="button" class="btn-preview-voice" disabled title="Ouvir ou continuar Baixo com Playback">▶️ Ouvir</button>
+                      <button type="button" class="btn-preview-pause-voice" disabled title="Pausar pré-escuta">⏸️</button>
+                      <button type="button" class="btn-preview-restart-voice" disabled title="Reiniciar pré-escuta do início">⏮️</button>
+                    </div>
                   </div>
                 </div>
                 <div class="waveform-canvas-wrap">
-                  <canvas class="waveform-canvas waveform-canvas-voice" height="46"></canvas>
+                  <canvas class="waveform-canvas waveform-canvas-voice" height="54"></canvas>
                 </div>
               </div>
             </div>
           </div>
         </details>
+
+        <div class="section-block controls-card controls-card-compact">
+          <div class="scrubber-block">
+            <div class="scrubber-track-wrap">
+              <div id="scrubber-ticks" class="scrubber-ticks" aria-hidden="true"></div>
+              <input
+                type="range"
+                id="playback-scrubber"
+                class="playback-scrubber"
+                min="0"
+                max="100"
+                step="0.1"
+                value="0"
+                disabled
+                aria-label="Posição da música"
+              >
+            </div>
+            <div class="scrubber-times">
+              <span id="playback-current-time">00:00</span>
+              <span id="playback-status" class="playback-status">Selecione uma música no repertório abaixo.</span>
+              <span id="playback-duration">00:00</span>
+            </div>
+          </div>
+
+          <label class="pc-volume-row" for="pc-volume-slider">
+            <span class="pc-volume-label">Playback PC</span>
+            <input type="range" id="pc-volume-slider" min="0" max="1" step="0.01" value="1">
+            <span id="pc-volume-value" class="pc-volume-value">100%</span>
+          </label>
+        </div>
 
         <div id="markers-section" class="section-block markers-card">
           <div class="section-header-row">
