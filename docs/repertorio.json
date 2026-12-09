@@ -97,10 +97,10 @@
       "baixo": "audios/musica_1796773541_baixo.webm"
     },
     "offsets": {
-      "tenor1": 0,
-      "tenor2": 0,
-      "baritono": 0,
-      "baixo": 0
+      "tenor1": 0.51,
+      "tenor2": 0.51,
+      "baritono": 0.51,
+      "baixo": 0.51
     },
     "links": {
       "playback": "https://youtu.be/7vwpEfbEwhQ?si=U07bIdTsmVgOGZCP",
