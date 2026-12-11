@@ -4,7 +4,7 @@
   const HOST_ID = 'quarteto-regente-sync';
   const DEFAULT_REPO = 'swedermedeiros7/quarteto-sync';
   const WORKFLOW_FILE = 'converter-audios.yml';
-  const COUNTDOWN_MS = 4500;
+  const COUNTDOWN_MS = 2000;
   const HEARTBEAT_INTERVAL_MS = 1200;
   const VOICE_STALE_TIMEOUT_MS = 7000;
   const WORKFLOW_POLL_MS = 5000;
@@ -1112,35 +1112,57 @@
     setPlaybackStatus(`Link dos cantores copiado: ${singerUrl}`, 'ready');
   }
 
-  function sendManualSyncPulse() {
+  async function sendManualSyncPulse() {
     if (sanitizeVoiceRegistry()) {
       renderSemaphore();
     }
     broadcast(buildVoiceStatePayload());
 
-    const activelyPlaying = isActivelyPlaying();
-    const countdownPending = isCountdownPending();
-    const currentOffset = getCurrentPlaybackPosition();
+    ensureAudioContext();
+    if (audioContext && audioContext.state === 'suspended') {
+      try {
+        await audioContext.resume();
+      } catch (_) {}
+    }
 
-    broadcast({
-      acao: 'HEARTBEAT',
-      tocando: activelyPlaying,
-      isPlaying: activelyPlaying,
-      inCountdown: countdownPending,
-      tempoAtual: currentOffset,
-      currentOffset,
-      serverTimestamp: Date.now(),
-      musicaAtualId: selectedSong ? selectedSong.id : null,
-      musicaAtualTitulo: selectedSong ? selectedSong.titulo : null,
-      musicaAtualDados: buildCurrentSongData(),
-      commandSeq,
+    const targetTimestamp = Date.now() + COUNTDOWN_MS;
+    broadcastCommand({
+      acao: 'SYNC_PULSE_TEST',
+      targetTimestamp,
     });
+
+    if (audioContext) {
+      const delaySec = Math.max(0, (targetTimestamp - Date.now()) / 1000);
+      const baseCtxTime = audioContext.currentTime + delaySec;
+      for (let i = 0; i < 4; i += 1) {
+        const beepTime = baseCtxTime + (i * 0.6);
+        const osc = audioContext.createOscillator();
+        const beepGain = audioContext.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, beepTime);
+
+        beepGain.gain.setValueAtTime(0.0001, beepTime);
+        beepGain.gain.exponentialRampToValueAtTime(0.35, beepTime + 0.005);
+        beepGain.gain.exponentialRampToValueAtTime(0.0001, beepTime + 0.06);
+
+        osc.connect(beepGain);
+        beepGain.connect(audioContext.destination);
+        osc.start(beepTime);
+        osc.stop(beepTime + 0.07);
+        osc.onended = () => {
+          try {
+            osc.disconnect();
+            beepGain.disconnect();
+          } catch (_) {}
+        };
+      }
+    }
 
     const count = connections.size;
     setPlaybackStatus(
       count > 0
-        ? `🔔 Pulso de sincronia enviado para ${count} ${count === 1 ? 'aparelho' : 'aparelhos'}!`
-        : '🔔 Pulso enviado (nenhum celular conectado ainda).',
+        ? `🔔 Teste de Pulso (4 bips em 2s) enviado para ${count} ${count === 1 ? 'aparelho' : 'aparelhos'}!`
+        : '🔔 Teste de Pulso disparado no PC (nenhum celular conectado ainda).',
       count > 0 ? 'ready' : ''
     );
   }
@@ -1212,11 +1234,11 @@
     syncScrubberUI(pos, duration);
 
     btnPlay.textContent = !isPlaying && tempoAtualSegundos > 0
-      ? '▶ CONTINUAR (4, 3, 2, 1)'
-      : '▶ LIBERAR SOM (4, 3, 2, 1)';
+      ? '▶ CONTINUAR (2, 1)'
+      : '▶ LIBERAR SOM (2, 1)';
     btnPlay.title = !isPlaying && tempoAtualSegundos > 0
-      ? 'Continuar ensaio nos celulares (4, 3, 2, 1)'
-      : 'Liberar som sincronizado para celulares (4, 3, 2, 1)';
+      ? 'Continuar ensaio nos celulares (2, 1)'
+      : 'Liberar som sincronizado para celulares (2, 1)';
 
     btnPlay.disabled = !playbackBuffer;
     btnPause.disabled = !playbackBuffer || !isPlaying;
@@ -1264,7 +1286,7 @@
       return;
     }
 
-    const digit = Math.max(1, Math.min(4, Math.ceil(remainingMs / 1000)));
+    const digit = Math.max(1, Math.min(2, Math.ceil(remainingMs / 1000)));
     countdownOverlay.hidden = false;
 
     if (digit !== lastCountdownDigit) {
@@ -1309,7 +1331,8 @@
     stopLocalPlayback(true);
     tempoAtualSegundos = offsetSegundos;
 
-    const targetTimestamp = Date.now() + COUNTDOWN_MS;
+    const leadMs = COUNTDOWN_MS;
+    const targetTimestamp = Date.now() + leadMs;
     broadcastCommand({
       acao: 'START_COUNTDOWN',
       targetTimestamp,
@@ -1317,7 +1340,8 @@
       musicaId: selectedSong ? selectedSong.id : null,
     });
 
-    const delaySeconds = Math.max(0, (targetTimestamp - Date.now()) / 1000);
+    const nowBeforeSchedule = Date.now();
+    const delaySeconds = Math.max(0, (targetTimestamp - nowBeforeSchedule) / 1000);
     const startCtxTime = audioContext.currentTime + delaySeconds;
 
     const source = audioContext.createBufferSource();
@@ -1341,7 +1365,7 @@
     setPlaybackStatus(
       offsetSegundos > 0
         ? `Contagem regressiva a partir de ${formatTime(offsetSegundos)}...`
-        : 'Contagem regressiva 4, 3, 2, 1...',
+        : 'Contagem regressiva 2, 1...',
       'ready'
     );
     renderCountdownLoop(targetTimestamp);
@@ -1369,7 +1393,8 @@
     stopLocalPlayback(true);
     tempoAtualSegundos = offsetSegundos;
 
-    const targetTimestamp = Date.now() + COUNTDOWN_MS;
+    const leadMs = COUNTDOWN_MS;
+    const targetTimestamp = Date.now() + leadMs;
     broadcastCommand({
       acao: 'JUMP_NOW',
       targetTimestamp,
@@ -1377,7 +1402,8 @@
       musicaId: selectedSong ? selectedSong.id : null,
     });
 
-    const delaySeconds = Math.max(0, (targetTimestamp - Date.now()) / 1000);
+    const nowBeforeSchedule = Date.now();
+    const delaySeconds = Math.max(0, (targetTimestamp - nowBeforeSchedule) / 1000);
     const startCtxTime = audioContext.currentTime + delaySeconds;
 
     const source = audioContext.createBufferSource();
@@ -4446,7 +4472,28 @@
     btnToggleToken.textContent = isPassword ? 'Ocultar' : 'Mostrar';
   });
 
+  function sendStopAndResetToAllPeers() {
+    const payload = {
+      acao: 'STOP_AND_RESET',
+      serverTimestamp: Date.now(),
+    };
+    for (const conn of connections.values()) {
+      if (conn && conn.open) {
+        try {
+          conn.send(payload);
+        } catch (_) {}
+      }
+    }
+  }
+
+  window.addEventListener('beforeunload', () => {
+    sendStopAndResetToAllPeers();
+    stopLocalPlayback(false);
+    stopAlignPreview();
+  });
+
   window.addEventListener('pagehide', () => {
+    sendStopAndResetToAllPeers();
     stopWorkflowPolling();
     stopContinuousHeartbeat();
     if (redundantCommandTimer !== null) {
@@ -4459,7 +4506,7 @@
     }
     stopTeleprompterLoop();
     stopAlignPreview();
-    stopLocalPlayback();
+    stopLocalPlayback(false);
     if (peer) {
       try {
         peer.destroy();

@@ -2,12 +2,15 @@
   'use strict';
 
   const HOST_ID = 'quarteto-regente-sync';
-  const DRIFT_THRESHOLD_SECONDS = 0.06;
+  const DRIFT_THRESHOLD_SECONDS = 0.035;
   const RECONNECT_DELAY_MS = 3000;
+  const SYNC_PING_INTERVAL_MS = 1500;
+  const HOST_WATCHDOG_TIMEOUT_MS = 4000;
   const DEVICE_ID_STORAGE_KEY = 'quarteto_device_id';
   const BT_COMP_STORAGE_KEY = 'quarteto_bt_comp_ms';
   const MAX_VALID_RTT_MS = 1500;
   const AUDIO_CACHE_NAME = 'quarteto-sync-audio-v1';
+  const MAX_DECODED_BUFFER_CACHE = 8;
 
   function getOrCreateDeviceId() {
     try {
@@ -88,6 +91,10 @@
   let bestClockRtt = Infinity;
   let lastClockRtt = null;
   let clockSyncBurstTimers = [];
+  let periodicSyncPingTimer = null;
+  let hostWatchdogTimer = null;
+  let lastHostSignalAt = 0;
+  let pulseFeedbackTimer = null;
   let lastProcessedCommandSeq = 0;
 
   let occupiedVoices = {};
@@ -115,6 +122,12 @@
   let latestHostPlayback = null;
   let isMutedByDirector = false;
   let voiceOffset = 0;
+
+  const decodedBufferCache = new Map();
+  const inFlightDecodePromises = new Map();
+  let repertorioCache = [];
+  let preloadRunToken = 0;
+  let activePreloadVoice = null;
 
   let isPlaying = false;
   let pausedOffset = 0;
@@ -185,7 +198,7 @@
     }
 
     const rttMs = Math.round(lastClockRtt !== null ? Math.min(lastClockRtt, bestClockRtt * 1.5) : bestClockRtt);
-    clockSyncBadgeEl.textContent = `⏱️ Sincronizado (${rttMs}ms)`;
+    clockSyncBadgeEl.textContent = `⏱️ Sincronizado (RTT ${rttMs}ms)`;
     clockSyncBadgeEl.classList.add(rttMs > 250 ? 'is-high-rtt' : 'is-synced');
   }
 
@@ -286,7 +299,23 @@
   }
 
   function sendSyncPing() {
-    sendToHost({ acao: 'SYNC_PING', clientSentAt: Date.now() });
+    sendToHost({ acao: 'SYNC_PING', clientSentAt: Date.now(), voz: selectedVoice || null });
+  }
+
+  function stopPeriodicSyncPing() {
+    if (periodicSyncPingTimer !== null) {
+      clearInterval(periodicSyncPingTimer);
+      periodicSyncPingTimer = null;
+    }
+  }
+
+  function startPeriodicSyncPing() {
+    stopPeriodicSyncPing();
+    periodicSyncPingTimer = setInterval(() => {
+      if (conn && conn.open) {
+        sendSyncPing();
+      }
+    }, SYNC_PING_INTERVAL_MS);
   }
 
   function startClockSyncBurst() {
@@ -506,6 +535,40 @@
     stopPlayback(true, preserveOffset);
   }
 
+  function stopAudioPlayback(preserveOffset = false) {
+    stopPlayback(true, preserveOffset);
+  }
+
+  function handleHostDisconnectedStop() {
+    pendingLateJoin = null;
+    latestHostPlayback = null;
+    if (lobbyLiveBadge) lobbyLiveBadge.hidden = true;
+    if (isPlaying || countdownRafId !== null || pendingCountdown !== null) {
+      stopAudioPlayback(true);
+      setPlaybackStatus('⚠️ Regente desconectado — áudio pausado', 'error');
+    }
+  }
+
+  function stopHostWatchdog() {
+    if (hostWatchdogTimer !== null) {
+      clearInterval(hostWatchdogTimer);
+      hostWatchdogTimer = null;
+    }
+  }
+
+  function startHostWatchdog() {
+    stopHostWatchdog();
+    hostWatchdogTimer = setInterval(() => {
+      if (
+        (isPlaying || countdownRafId !== null || pendingCountdown !== null) &&
+        lastHostSignalAt > 0 &&
+        (Date.now() - lastHostSignalAt) > HOST_WATCHDOG_TIMEOUT_MS
+      ) {
+        handleHostDisconnectedStop();
+      }
+    }, 500);
+  }
+
   function resolveVoiceOffset(songMsg) {
     if (!songMsg || typeof songMsg !== 'object') return 0;
     if (typeof songMsg.voiceOffset === 'number' && Number.isFinite(songMsg.voiceOffset)) {
@@ -579,7 +642,7 @@
       return;
     }
 
-    const digit = Math.max(1, Math.min(4, Math.ceil(remainingMs / 1000)));
+    const digit = Math.max(1, Math.min(2, Math.ceil(remainingMs / 1000)));
     countdownOverlay.hidden = false;
 
     if (digit !== lastCountdownDigit) {
@@ -616,20 +679,21 @@
       }
     }
 
-    const delayMs = targetTimestamp - getSyncedNow();
+    const delaySec = (targetTimestamp - getSyncedNow()) / 1000;
 
-    if (delayMs > 0) {
-      const startCtxTime = audioContext.currentTime + (delayMs / 1000);
+    if (delaySec >= 0) {
+      const startCtxTime = audioContext.currentTime + delaySec;
       startBufferAtContextTime(startCtxTime, startOffset);
-      if (showCountdown) {
+      if (showCountdown && delaySec > 0.25) {
         setPlaybackStatus('Contagem regressiva iniciada...', 'ready');
         renderCountdownTick(targetTimestamp);
       } else {
         setPlaybackStatus('▶ Tocando ao vivo sincronizado com o diretor', 'playing');
       }
     } else {
-      const catchUpOffset = startOffset + (Math.abs(delayMs) / 1000);
-      startBufferAtContextTime(audioContext.currentTime, catchUpOffset);
+      const immediateLeadSec = 0.02;
+      const catchUpPlaybackPos = startOffset + Math.abs(delaySec) + immediateLeadSec;
+      startBufferAtContextTime(audioContext.currentTime + immediateLeadSec, catchUpPlaybackPos);
       if (isPlaying) {
         setPlaybackStatus('▶ Tocando ao vivo sincronizado com o diretor', 'playing');
       }
@@ -658,18 +722,56 @@
     }
   }
 
+  function normalizeAudioUrl(rawUrl) {
+    const clean = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+    if (!clean) return '';
+    try {
+      return new URL(clean, window.location.href).href;
+    } catch (_) {
+      return clean;
+    }
+  }
+
+  function getCachedDecodedBuffer(normalizedUrl) {
+    if (!normalizedUrl || !decodedBufferCache.has(normalizedUrl)) {
+      return null;
+    }
+    const cached = decodedBufferCache.get(normalizedUrl);
+    decodedBufferCache.delete(normalizedUrl);
+    decodedBufferCache.set(normalizedUrl, cached);
+    return cached;
+  }
+
+  function setCachedDecodedBuffer(normalizedUrl, buffer) {
+    if (!normalizedUrl || !buffer) return;
+    if (decodedBufferCache.has(normalizedUrl)) {
+      decodedBufferCache.delete(normalizedUrl);
+    }
+    decodedBufferCache.set(normalizedUrl, buffer);
+    while (decodedBufferCache.size > MAX_DECODED_BUFFER_CACHE) {
+      const oldestKey = decodedBufferCache.keys().next().value;
+      if (!oldestKey) break;
+      decodedBufferCache.delete(oldestKey);
+    }
+  }
+
   async function fetchAudioArrayBuffer(audioUrl) {
+    const normalizedUrl = normalizeAudioUrl(audioUrl);
+    if (!normalizedUrl) {
+      throw new Error('URL de áudio vazia.');
+    }
+
     if (typeof caches !== 'undefined') {
       try {
         const cache = await caches.open(AUDIO_CACHE_NAME);
-        const cachedResponse = await cache.match(audioUrl);
+        const cachedResponse = await cache.match(normalizedUrl);
         if (cachedResponse && cachedResponse.ok) {
           return await cachedResponse.arrayBuffer();
         }
       } catch (_) {}
     }
 
-    const response = await fetch(audioUrl);
+    const response = await fetch(normalizedUrl);
     if (!response.ok) {
       throw new Error(`HTTP ${response.status}`);
     }
@@ -677,11 +779,155 @@
     if (typeof caches !== 'undefined') {
       try {
         const cache = await caches.open(AUDIO_CACHE_NAME);
-        await cache.put(audioUrl, response.clone());
+        await cache.put(normalizedUrl, response.clone());
       } catch (_) {}
     }
 
     return await response.arrayBuffer();
+  }
+
+  async function getOrDecodeAudioBuffer(audioUrl) {
+    const normalizedUrl = normalizeAudioUrl(audioUrl);
+    if (!normalizedUrl) {
+      throw new Error('URL de áudio vazia.');
+    }
+
+    const cached = getCachedDecodedBuffer(normalizedUrl);
+    if (cached) {
+      return cached;
+    }
+
+    if (inFlightDecodePromises.has(normalizedUrl)) {
+      return await inFlightDecodePromises.get(normalizedUrl);
+    }
+
+    const decodePromise = (async () => {
+      ensureAudioContext();
+      const arrayBuffer = await fetchAudioArrayBuffer(normalizedUrl);
+      const decoded = await audioContext.decodeAudioData(arrayBuffer);
+      setCachedDecodedBuffer(normalizedUrl, decoded);
+      return decoded;
+    })();
+
+    inFlightDecodePromises.set(normalizedUrl, decodePromise);
+    try {
+      return await decodePromise;
+    } finally {
+      inFlightDecodePromises.delete(normalizedUrl);
+    }
+  }
+
+  async function fetchRepertorioList() {
+    try {
+      const url = `${new URL('repertorio.json', window.location.href).href}?t=${Date.now()}`;
+      const response = await fetch(url, { cache: 'no-store' });
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+      const data = await response.json();
+      if (Array.isArray(data)) {
+        repertorioCache = data;
+      }
+    } catch (_) {}
+    return repertorioCache;
+  }
+
+  function cancelVoicePreload() {
+    preloadRunToken += 1;
+    activePreloadVoice = null;
+  }
+
+  async function preloadAllSongsForVoice(voz) {
+    if (!voz || !VOICE_LABELS[voz]) return;
+    if (activePreloadVoice === voz) return;
+
+    const myRunToken = ++preloadRunToken;
+    activePreloadVoice = voz;
+
+    try {
+      const songs = await fetchRepertorioList();
+      if (myRunToken !== preloadRunToken || selectedVoice !== voz) return;
+
+      const readySongs = songs.filter((song) => song && song.audios && song.audios[voz]);
+      const cache = typeof caches !== 'undefined'
+        ? await caches.open(AUDIO_CACHE_NAME).catch(() => null)
+        : null;
+
+      for (const song of readySongs) {
+        if (myRunToken !== preloadRunToken || selectedVoice !== voz) return;
+
+        while (loadingMusicaId && myRunToken === preloadRunToken && selectedVoice === voz) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+        if (myRunToken !== preloadRunToken || selectedVoice !== voz) return;
+
+        const url = normalizeAudioUrl(song.audios[voz]);
+        if (!url) continue;
+
+        try {
+          let alreadyCached = false;
+          if (cache) {
+            const match = await cache.match(url);
+            alreadyCached = Boolean(match && match.ok);
+          }
+          if (!alreadyCached) {
+            const response = await fetch(url);
+            if (response.ok && cache) {
+              await cache.put(url, response.clone());
+            }
+          }
+        } catch (_) {
+          // Ignora falha pontual de um arquivo para não interromper o restante da fila
+        }
+
+        await new Promise((resolve) => setTimeout(resolve, 80));
+      }
+    } finally {
+      if (myRunToken === preloadRunToken) {
+        activePreloadVoice = null;
+      }
+    }
+  }
+
+  function finalizeLoadedSong(incomingId, decodedBuffer) {
+    audioBuffer = decodedBuffer;
+    loadedMusicaId = incomingId;
+    loadingMusicaId = null;
+    setAudioProgress(0, false);
+    updateTimeDisplay(0);
+    setPlaybackStatus('✅ Pronto na RAM! Aguardando o diretor liberar o som...', 'ready');
+
+    if (selectedVoice && loadedMusicaId) {
+      sendToHost({
+        acao: 'SONG_READY_ACK',
+        musicaId: loadedMusicaId,
+        voz: selectedVoice,
+        deviceId,
+      });
+    }
+
+    if (pendingCountdown && (!pendingCountdown.musicaId || pendingCountdown.musicaId === loadedMusicaId)) {
+      const { targetTimestamp, startOffset, showCountdown = true } = pendingCountdown;
+      schedulePlaybackAt(targetTimestamp, startOffset, showCountdown);
+    } else if (
+      ((latestHostPlayback && latestHostPlayback.isPlaying) || pendingLateJoin) &&
+      (!latestHostPlayback?.musicaAtualId || latestHostPlayback.musicaAtualId === loadedMusicaId)
+    ) {
+      const snapshot = (latestHostPlayback && latestHostPlayback.isPlaying)
+        ? latestHostPlayback
+        : pendingLateJoin;
+      pendingLateJoin = null;
+      if (!snapshot.musicaId || snapshot.musicaId === loadedMusicaId) {
+        const compensated = computeCompensatedOffset(
+          snapshot.currentOffset,
+          snapshot.serverTimestamp
+        );
+        if ((compensated + getEffectiveVoiceOffset()) < audioBuffer.duration) {
+          startBufferAtContextTime(audioContext.currentTime, compensated);
+          setPlaybackStatus('▶ Tocando ao vivo sincronizado com o diretor', 'playing');
+        }
+      }
+    }
   }
 
   async function loadSong(songMsg) {
@@ -704,6 +950,26 @@
     }
 
     if (incomingId && incomingId === loadingMusicaId) {
+      if (
+        typeof songMsg.voiceOffset === 'number' ||
+        (selectedVoice && songMsg.offsets && typeof songMsg.offsets[selectedVoice] === 'number')
+      ) {
+        voiceOffset = resolveVoiceOffset(songMsg);
+      }
+      if (typeof songMsg.muted === 'boolean') {
+        setDirectorMute(songMsg.muted);
+      }
+      if (
+        songMsg.isPlaying &&
+        typeof songMsg.currentOffset === 'number' &&
+        typeof songMsg.serverTimestamp === 'number'
+      ) {
+        pendingLateJoin = {
+          musicaId: incomingId,
+          currentOffset: songMsg.currentOffset,
+          serverTimestamp: songMsg.serverTimestamp,
+        };
+      }
       return;
     }
 
@@ -736,7 +1002,14 @@
     setAudioProgress(0, false);
 
     const titulo = songMsg.titulo || 'Música sem título';
-    const audioUrl = songMsg.audioUrl || (selectedVoice && songMsg.audios && songMsg.audios[selectedVoice]);
+    const fallbackRepoSong = !songMsg.audioUrl && incomingId
+      ? repertorioCache.find((item) => item && item.id === incomingId)
+      : null;
+    const dadosObj = songMsg.musicaAtualDados || songMsg.musicaAtualPayload || fallbackRepoSong || null;
+    const audioUrl = songMsg.audioUrl
+      || (selectedVoice && songMsg.audios && songMsg.audios[selectedVoice])
+      || (selectedVoice && dadosObj && dadosObj.audios && dadosObj.audios[selectedVoice])
+      || '';
 
     updateLobbySongTitle(titulo);
     stageSongTitleEl.textContent = titulo;
@@ -755,53 +1028,20 @@
     }
 
     pendingSong = null;
+    const normalizedUrl = normalizeAudioUrl(audioUrl);
+    const cachedDecoded = getCachedDecodedBuffer(normalizedUrl);
+    if (cachedDecoded) {
+      finalizeLoadedSong(incomingId, cachedDecoded);
+      return;
+    }
+
     setAudioProgress(0, true);
-    setPlaybackStatus('⏳ Baixando e preparando sua guia de voz...', 'loading');
+    setPlaybackStatus('⏳ Preparando e decodificando áudio na RAM...', 'loading');
 
     try {
-      const arrayBuffer = await fetchAudioArrayBuffer(audioUrl);
-      const decoded = await audioContext.decodeAudioData(arrayBuffer);
-
+      const decoded = await getOrDecodeAudioBuffer(normalizedUrl);
       if (token !== loadToken) return;
-
-      audioBuffer = decoded;
-      loadedMusicaId = incomingId;
-      loadingMusicaId = null;
-      setAudioProgress(0, false);
-      updateTimeDisplay(0);
-      setPlaybackStatus('✅ Áudio carregado e pronto! Aguardando o diretor liberar o som...', 'ready');
-
-      if (selectedVoice && loadedMusicaId) {
-        sendToHost({
-          acao: 'SONG_READY_ACK',
-          musicaId: loadedMusicaId,
-          voz: selectedVoice,
-          deviceId,
-        });
-      }
-
-      if (pendingCountdown && (!pendingCountdown.musicaId || pendingCountdown.musicaId === loadedMusicaId)) {
-        const { targetTimestamp, startOffset, showCountdown = true } = pendingCountdown;
-        schedulePlaybackAt(targetTimestamp, startOffset, showCountdown);
-      } else if (
-        ((latestHostPlayback && latestHostPlayback.isPlaying) || pendingLateJoin) &&
-        (!latestHostPlayback?.musicaAtualId || latestHostPlayback.musicaAtualId === loadedMusicaId)
-      ) {
-        const snapshot = (latestHostPlayback && latestHostPlayback.isPlaying)
-          ? latestHostPlayback
-          : pendingLateJoin;
-        pendingLateJoin = null;
-        if (!snapshot.musicaId || snapshot.musicaId === loadedMusicaId) {
-          const compensated = computeCompensatedOffset(
-            snapshot.currentOffset,
-            snapshot.serverTimestamp
-          );
-          if ((compensated + getEffectiveVoiceOffset()) < audioBuffer.duration) {
-            startBufferAtContextTime(audioContext.currentTime, compensated);
-            setPlaybackStatus('▶ Tocando ao vivo sincronizado com o diretor', 'playing');
-          }
-        }
-      }
+      finalizeLoadedSong(incomingId, decoded);
     } catch (err) {
       if (token !== loadToken) return;
       loadingMusicaId = null;
@@ -896,6 +1136,9 @@
     screenStage.hidden = false;
     startAudioKeepAlive();
     requestWakeLock();
+    if (activePreloadVoice !== voz) {
+      preloadAllSongsForVoice(voz);
+    }
 
     if (pendingSong) {
       const songToLoad = pendingSong;
@@ -910,6 +1153,7 @@
       voiceTransitionTimer = null;
     }
 
+    cancelVoicePreload();
     stopPlayback(true);
     stopAudioKeepAlive();
 
@@ -942,6 +1186,7 @@
     selectedVoice = voz;
     renderVoiceCards();
     sendToHost({ acao: 'SELECIONAR_VOZ', voz });
+    preloadAllSongsForVoice(voz);
 
     if (voiceTransitionTimer) {
       clearTimeout(voiceTransitionTimer);
@@ -956,10 +1201,70 @@
   }
 
   // =========================================================
-  // MENSAGENS DO HOST (PEERJS)
+  // TESTE DE PULSO SINCRONIZADO E MENSAGENS DO HOST (PEERJS)
   // =========================================================
+  async function playSyncPulseTest(targetTimestamp) {
+    ensureAudioContext();
+    if (!audioContext) return;
+    if (audioContext.state === 'suspended') {
+      try {
+        await audioContext.resume();
+      } catch (_) {}
+    }
+
+    const hardwareLatencyOffsetSec = bluetoothCompMs / 1000;
+    const delaySec = ((targetTimestamp - getSyncedNow()) / 1000) - hardwareLatencyOffsetSec;
+    const baseCtxTime = audioContext.currentTime + delaySec;
+    const beepPeakGain = Math.max(0.25, currentVolume) * 0.5;
+
+    for (let i = 0; i < 4; i += 1) {
+      const scheduledBeepTime = baseCtxTime + (i * 0.6);
+      if (scheduledBeepTime < audioContext.currentTime - 0.03) {
+        continue;
+      }
+      const startTime = Math.max(audioContext.currentTime + 0.005, scheduledBeepTime);
+      const osc = audioContext.createOscillator();
+      const beepGain = audioContext.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, startTime);
+
+      beepGain.gain.setValueAtTime(0.0001, startTime);
+      beepGain.gain.exponentialRampToValueAtTime(beepPeakGain, startTime + 0.005);
+      beepGain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.06);
+
+      osc.connect(beepGain);
+      beepGain.connect(audioContext.destination);
+      osc.start(startTime);
+      osc.stop(startTime + 0.07);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          beepGain.disconnect();
+        } catch (_) {}
+      };
+    }
+
+    setPlaybackStatus('🔔 Teste de Pulso recebido!', 'playing');
+    if (pulseFeedbackTimer !== null) {
+      clearTimeout(pulseFeedbackTimer);
+      pulseFeedbackTimer = null;
+    }
+    const restoreMs = Math.max(2500, Math.round((Math.max(0, delaySec) + 2.5) * 1000));
+    pulseFeedbackTimer = setTimeout(() => {
+      pulseFeedbackTimer = null;
+      if (!isPlaying && !loadingMusicaId) {
+        if (audioBuffer) {
+          setPlaybackStatus('✅ Pronto na RAM! Aguardando o diretor liberar o som...', 'ready');
+        } else {
+          setPlaybackStatus('Aguardando o diretor liberar o som...', 'waiting');
+        }
+      }
+    }, restoreMs);
+  }
+
   function handleHostMessage(msg) {
     if (!msg || typeof msg !== 'object') return;
+    lastHostSignalAt = Date.now();
 
     const acao = msg.acao;
 
@@ -1006,7 +1311,22 @@
         if (typeof msg.letra === 'string') {
           applyLyricsText(msg.letra);
         }
-        if (incomingId && incomingId !== loadedMusicaId && incomingId !== loadingMusicaId) {
+        const dados = msg.musicaAtualDados
+          || msg.musicaAtualPayload
+          || (incomingId ? repertorioCache.find((item) => item && item.id === incomingId) : null);
+
+        if (selectedVoice && dados && dados.audios && dados.audios[selectedVoice]) {
+          loadSong({
+            musicaId: incomingId || dados.id,
+            titulo: msg.titulo || dados.titulo,
+            letra: typeof msg.letra === 'string' ? msg.letra : (dados.letra || ''),
+            audioUrl: dados.audios[selectedVoice],
+            offsets: dados.offsets || null,
+            voiceOffset: (dados.offsets && typeof dados.offsets[selectedVoice] === 'number')
+              ? dados.offsets[selectedVoice]
+              : 0,
+          });
+        } else if (incomingId && incomingId !== loadedMusicaId && incomingId !== loadingMusicaId) {
           stopPlayback(false);
           audioBuffer = null;
           loadedMusicaId = null;
@@ -1101,7 +1421,7 @@
         pausedOffset = Math.max(0, offsetSegundos);
 
         const showJumpCountdown = typeof msg.targetTimestamp === 'number' &&
-          (msg.targetTimestamp - getSyncedNow()) > 1500;
+          (msg.targetTimestamp - getSyncedNow()) > 500;
 
         if (expectedMusicaId && loadedMusicaId !== expectedMusicaId) {
           stopLocalAudio(false);
@@ -1120,6 +1440,26 @@
 
         updateTimeDisplay(pausedOffset);
         schedulePlaybackAt(msg.targetTimestamp, pausedOffset, showJumpCountdown);
+        break;
+      }
+
+      case 'SYNC_PULSE_TEST': {
+        if (!shouldProcessCommand(msg)) break;
+        if (typeof msg.targetTimestamp === 'number') {
+          playSyncPulseTest(msg.targetTimestamp);
+        }
+        break;
+      }
+
+      case 'STOP_AND_RESET':
+      case 'ZERAR': {
+        pendingLateJoin = null;
+        latestHostPlayback = { isPlaying: false, currentOffset: 0, serverTimestamp: Date.now() };
+        if (lobbyLiveBadge) lobbyLiveBadge.hidden = true;
+        pausedOffset = 0;
+        stopAudioPlayback(false);
+        updateTimeDisplay(0);
+        setPlaybackStatus('⏹️ Parado pelo regente — aguardando...', 'ready');
         break;
       }
 
@@ -1353,9 +1693,12 @@
       }
 
       setConnectionState('connected', 'Conectado ao diretor');
+      lastHostSignalAt = Date.now();
       lastProcessedCommandSeq = 0;
       hasClockSync = false;
       startClockSyncBurst();
+      startPeriodicSyncPing();
+      startHostWatchdog();
 
       if (selectedVoice) {
         sendToHost({ acao: 'SELECIONAR_VOZ', voz: selectedVoice });
@@ -1371,10 +1714,12 @@
       if (conn !== nextConn) return;
       conn = null;
       clearClockSyncBurst();
+      stopPeriodicSyncPing();
       hasClockSync = false;
       bestClockRtt = Infinity;
       lastClockRtt = null;
       updateClockSyncBadge();
+      handleHostDisconnectedStop();
       setConnectionState('connecting', 'Reconectando ao diretor...');
       scheduleReconnect();
     });
@@ -1383,10 +1728,12 @@
       console.error('Erro na conexão com o host:', err);
       if (conn !== nextConn) return;
       clearClockSyncBurst();
+      stopPeriodicSyncPing();
       hasClockSync = false;
       bestClockRtt = Infinity;
       lastClockRtt = null;
       updateClockSyncBadge();
+      handleHostDisconnectedStop();
       setConnectionState('error', 'Diretor indisponível — tentando...');
       scheduleReconnect();
     });
@@ -1455,7 +1802,14 @@
   });
 
   window.addEventListener('pagehide', () => {
+    cancelVoicePreload();
     clearClockSyncBurst();
+    stopPeriodicSyncPing();
+    stopHostWatchdog();
+    if (pulseFeedbackTimer !== null) {
+      clearTimeout(pulseFeedbackTimer);
+      pulseFeedbackTimer = null;
+    }
     stopAudioKeepAlive();
     if (selectedVoice) {
       sendToHost({ acao: 'SAIR_VOZ', voz: selectedVoice, deviceId });
