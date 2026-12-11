@@ -113,6 +113,32 @@
   const countdownOverlay = document.getElementById('countdown-overlay');
   const countdownNumberEl = document.getElementById('countdown-number');
 
+  const btnOpenTeleprompter = document.getElementById('btn-open-teleprompter');
+  const teleprompterOverlay = document.getElementById('teleprompter-overlay');
+  const tpSongTitleEl = document.getElementById('tp-song-title');
+  const tpTimeDisplayEl = document.getElementById('tp-time-display');
+  const tpSyncModeBadgeEl = document.getElementById('tp-sync-mode-badge');
+  const btnTpFontDec = document.getElementById('btn-tp-font-dec');
+  const tpFontSizeLabelEl = document.getElementById('tp-font-size-label');
+  const btnTpFontInc = document.getElementById('btn-tp-font-inc');
+  const tpScrollSpeedSlider = document.getElementById('tp-scroll-speed');
+  const tpSpeedLabelEl = document.getElementById('tp-speed-label');
+  const btnTpEditLyrics = document.getElementById('btn-tp-edit-lyrics');
+  const btnCloseTeleprompter = document.getElementById('btn-close-teleprompter');
+  const teleprompterViewport = document.getElementById('teleprompter-viewport');
+  const tpLyricsDisplayEl = document.getElementById('tp-lyrics-display');
+  const btnTeleprompterRecenter = document.getElementById('btn-teleprompter-recenter');
+  const tpEditorPanel = document.getElementById('tp-editor-panel');
+  const tpLyricsTextarea = document.getElementById('tp-lyrics-textarea');
+  const tpEditStatusEl = document.getElementById('tp-edit-status');
+  const btnTpCancelEdit = document.getElementById('btn-tp-cancel-edit');
+  const btnTpSaveLyrics = document.getElementById('btn-tp-save-lyrics');
+  const btnTpScrollUp = document.getElementById('btn-tp-scroll-up');
+  const btnTpScrollDown = document.getElementById('btn-tp-scroll-down');
+  const btnTpPlay = document.getElementById('btn-tp-play');
+  const btnTpPause = document.getElementById('btn-tp-pause');
+  const btnTpReset = document.getElementById('btn-tp-reset');
+
   // State
   let config = {
     githubToken: '',
@@ -196,6 +222,22 @@
   let urlLookupDebounce = null;
   let lastLookedUpUrl = '';
   let workflowPollTimer = null;
+
+  const TP_FONT_STORAGE_KEY = 'quarteto_tp_font_px';
+  const TP_SPEED_STORAGE_KEY = 'quarteto_tp_scroll_speed';
+  let teleprompterOpen = false;
+  let teleprompterManualOverride = false;
+  let teleprompterFontSize = 48;
+  let teleprompterScrollSpeed = 1.0;
+  let teleprompterRafId = null;
+  let teleprompterEditing = false;
+  let isSavingTpLyrics = false;
+  let parsedTimedLyrics = null;
+  let lastProgrammaticTpScrollTop = null;
+  let programmaticTpScrollUntil = 0;
+  let tpRecentering = false;
+  let tpCurrentTimedIndex = -1;
+  let lastTpSyncedTime = null;
 
   // =========================================================
   // UTILITÁRIOS E CONFIGURAÇÕES
@@ -1179,6 +1221,9 @@
     btnPlay.disabled = !playbackBuffer;
     btnPause.disabled = !playbackBuffer || !isPlaying;
     btnReset.disabled = !playbackBuffer || (!isPlaying && tempoAtualSegundos <= 0);
+    if (typeof syncTeleprompterTransportButtons === 'function') {
+      syncTeleprompterTransportButtons();
+    }
   }
 
   function stopLocalPlayback(preserveOffset = false) {
@@ -2792,6 +2837,12 @@
     );
 
     currentSongNameEl.textContent = musica.titulo || 'Música sem título';
+    teleprompterManualOverride = false;
+    tpRecentering = false;
+    if (teleprompterOpen) {
+      renderTeleprompterLyrics();
+      applyProgrammaticTpScroll(0);
+    }
     renderSongsList();
     broadcast({
       acao: 'MUSICA_SELECIONADA',
@@ -3038,6 +3089,9 @@
       }
       renderAlignSnippetSelect();
       updateAudioFormatBadges();
+      if (teleprompterOpen && !teleprompterEditing) {
+        renderTeleprompterLyrics();
+      }
 
       if (repertorio.length === 0) {
         songsStatusEl.textContent = 'Nenhuma música cadastrada no repertório ainda.';
@@ -3476,6 +3530,449 @@
   }
 
   // =========================================================
+  // TELEPROMPTER DE PALCO SINCRONIZADO
+  // =========================================================
+  function setTeleprompterFontSize(px) {
+    const parsed = Number(px);
+    const clamped = Number.isFinite(parsed) ? Math.min(76, Math.max(32, Math.round(parsed))) : 48;
+    teleprompterFontSize = clamped;
+    if (tpLyricsDisplayEl) {
+      tpLyricsDisplayEl.style.fontSize = `${clamped}px`;
+    }
+    if (tpFontSizeLabelEl) {
+      tpFontSizeLabelEl.textContent = `${clamped}px`;
+    }
+    try {
+      localStorage.setItem(TP_FONT_STORAGE_KEY, String(clamped));
+    } catch (_) {}
+  }
+
+  function setTeleprompterScrollSpeed(val) {
+    const parsed = Number(val);
+    const clamped = Number.isFinite(parsed) ? Math.min(2.0, Math.max(0.5, parsed)) : 1.0;
+    teleprompterScrollSpeed = Number(clamped.toFixed(2));
+    if (tpScrollSpeedSlider) {
+      tpScrollSpeedSlider.value = String(teleprompterScrollSpeed);
+    }
+    if (tpSpeedLabelEl) {
+      tpSpeedLabelEl.textContent = `${teleprompterScrollSpeed.toFixed(2)}x`;
+    }
+    try {
+      localStorage.setItem(TP_SPEED_STORAGE_KEY, teleprompterScrollSpeed.toFixed(2));
+    } catch (_) {}
+  }
+
+  function parseTimedLyrics(rawText) {
+    const lines = String(rawText || '').split(/\r?\n/);
+    const timeRegex = /^\s*\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]\s*(.*)$/;
+    const entries = [];
+    let timedCount = 0;
+
+    for (const line of lines) {
+      const match = timeRegex.exec(line);
+      if (match) {
+        timedCount += 1;
+        const mins = Number(match[1]) || 0;
+        const secs = Number(match[2]) || 0;
+        const fracRaw = match[3] || '';
+        const frac = fracRaw ? Number(`0.${fracRaw}`) : 0;
+        const timeSec = mins * 60 + secs + frac;
+        entries.push({
+          timeSec,
+          text: match[4] || '',
+          el: null,
+        });
+      } else if (entries.length > 0) {
+        entries[entries.length - 1].text = `${entries[entries.length - 1].text}\n${line}`;
+      }
+    }
+
+    if (timedCount < 2) {
+      return null;
+    }
+
+    entries.sort((a, b) => a.timeSec - b.timeSec);
+    return entries;
+  }
+
+  function applyProgrammaticTpScroll(targetTop) {
+    if (!teleprompterViewport) return;
+    const maxScroll = Math.max(0, teleprompterViewport.scrollHeight - teleprompterViewport.clientHeight);
+    const clampedTop = Math.max(0, Math.min(maxScroll, targetTop));
+    programmaticTpScrollUntil = performance.now() + 140;
+    lastProgrammaticTpScrollTop = clampedTop;
+    teleprompterViewport.scrollTop = clampedTop;
+  }
+
+  function getTeleprompterAudioState() {
+    if (isPlaying && playbackBuffer) {
+      return {
+        active: true,
+        source: 'palco',
+        currentTime: getCurrentPlaybackPosition(),
+        duration: playbackBuffer.duration,
+      };
+    }
+    if (previewIsPlaying && playbackBuffer) {
+      const previewPos = getPreviewMasterPosition();
+      return {
+        active: true,
+        source: 'estudio',
+        currentTime: previewPos !== null ? previewPos : alignGuideTimeSec,
+        duration: playbackBuffer.duration,
+      };
+    }
+    return {
+      active: false,
+      source: 'parado',
+      currentTime: playbackBuffer ? getCurrentPlaybackPosition() : 0,
+      duration: playbackBuffer ? playbackBuffer.duration : 0,
+    };
+  }
+
+  function updateTimedLyricHighlights(activeIdx) {
+    if (!parsedTimedLyrics || activeIdx === tpCurrentTimedIndex) return;
+    tpCurrentTimedIndex = activeIdx;
+    for (let i = 0; i < parsedTimedLyrics.length; i += 1) {
+      const el = parsedTimedLyrics[i].el;
+      if (!el) continue;
+      el.classList.toggle('is-current', i === activeIdx);
+      el.classList.toggle('is-past', i < activeIdx);
+    }
+  }
+
+  function computeTeleprompterTargetScrollTop(currentTime, duration) {
+    if (!teleprompterViewport) return 0;
+    const maxScroll = Math.max(0, teleprompterViewport.scrollHeight - teleprompterViewport.clientHeight);
+    if (maxScroll <= 0) return 0;
+
+    if (parsedTimedLyrics && parsedTimedLyrics.length > 0) {
+      let activeIdx = -1;
+      for (let i = 0; i < parsedTimedLyrics.length; i += 1) {
+        if (parsedTimedLyrics[i].timeSec <= currentTime) {
+          activeIdx = i;
+        } else {
+          break;
+        }
+      }
+      updateTimedLyricHighlights(activeIdx);
+
+      const centerOffset = (entry) => {
+        if (!entry || !entry.el) return 0;
+        return entry.el.offsetTop + (entry.el.offsetHeight / 2) - (teleprompterViewport.clientHeight / 2);
+      };
+
+      let target = 0;
+      if (activeIdx < 0) {
+        const first = parsedTimedLyrics[0];
+        const firstCenter = Math.max(0, centerOffset(first));
+        const ratio = first.timeSec > 0 ? Math.max(0, Math.min(1, currentTime / first.timeSec)) : 1;
+        target = firstCenter * ratio;
+      } else if (activeIdx + 1 < parsedTimedLyrics.length) {
+        const cur = parsedTimedLyrics[activeIdx];
+        const next = parsedTimedLyrics[activeIdx + 1];
+        const curCenter = centerOffset(cur);
+        const nextCenter = centerOffset(next);
+        const span = Math.max(0.1, next.timeSec - cur.timeSec);
+        const frac = Math.max(0, Math.min(1, (currentTime - cur.timeSec) / span));
+        target = curCenter + (nextCenter - curCenter) * frac;
+      } else {
+        target = centerOffset(parsedTimedLyrics[activeIdx]);
+      }
+
+      return Math.max(0, Math.min(maxScroll, target));
+    }
+
+    if (duration <= 0) return 0;
+    const progress = Math.min(1, Math.max(0, (currentTime / duration) * teleprompterScrollSpeed));
+    return progress * maxScroll;
+  }
+
+  function updateTeleprompterSyncBadge(audioState) {
+    if (!tpSyncModeBadgeEl) return;
+    tpSyncModeBadgeEl.classList.remove('is-synced', 'is-manual');
+
+    if (teleprompterManualOverride) {
+      tpSyncModeBadgeEl.textContent = '✋ Rolagem manual';
+      tpSyncModeBadgeEl.classList.add('is-manual');
+      if (btnTeleprompterRecenter) {
+        btnTeleprompterRecenter.hidden = teleprompterEditing;
+      }
+      return;
+    }
+
+    if (btnTeleprompterRecenter) {
+      btnTeleprompterRecenter.hidden = true;
+    }
+
+    if (audioState && audioState.active) {
+      tpSyncModeBadgeEl.textContent = audioState.source === 'estudio'
+        ? '● Sincronizado (Estúdio)'
+        : '● Sincronizado (Palco)';
+      tpSyncModeBadgeEl.classList.add('is-synced');
+    } else {
+      tpSyncModeBadgeEl.textContent = 'Pronto • Aguardando áudio';
+    }
+  }
+
+  function renderTeleprompterLyrics() {
+    if (!tpLyricsDisplayEl || !tpSongTitleEl) return;
+    tpCurrentTimedIndex = -1;
+    parsedTimedLyrics = null;
+    tpLyricsDisplayEl.classList.remove('tp-empty-lyrics');
+
+    if (!selectedSong) {
+      tpSongTitleEl.textContent = 'Nenhuma música selecionada';
+      tpLyricsDisplayEl.textContent = 'Selecione uma música no repertório para exibir a letra no teleprompter.';
+      tpLyricsDisplayEl.classList.add('tp-empty-lyrics');
+      return;
+    }
+
+    tpSongTitleEl.textContent = selectedSong.titulo || 'Música sem título';
+    const rawLyrics = String(selectedSong.letra || '');
+    if (!rawLyrics.trim()) {
+      tpLyricsDisplayEl.textContent = 'Sem letra cadastrada para esta música.\nClique em ✏️ Editar Letra para colar e salvar na nuvem.';
+      tpLyricsDisplayEl.classList.add('tp-empty-lyrics');
+      return;
+    }
+
+    const timed = parseTimedLyrics(rawLyrics);
+    if (timed) {
+      parsedTimedLyrics = timed;
+      tpLyricsDisplayEl.textContent = '';
+      for (const entry of parsedTimedLyrics) {
+        const lineEl = document.createElement('div');
+        lineEl.className = 'tp-lyric-line';
+        lineEl.textContent = entry.text || ' ';
+        entry.el = lineEl;
+        tpLyricsDisplayEl.appendChild(lineEl);
+      }
+    } else {
+      tpLyricsDisplayEl.textContent = rawLyrics;
+    }
+  }
+
+  function triggerTeleprompterManualOverride() {
+    if (!teleprompterOpen || teleprompterEditing) return;
+    if (!teleprompterManualOverride) {
+      teleprompterManualOverride = true;
+      tpRecentering = false;
+    }
+    if (btnTeleprompterRecenter) {
+      btnTeleprompterRecenter.hidden = false;
+    }
+    updateTeleprompterSyncBadge(getTeleprompterAudioState());
+  }
+
+  function recenterTeleprompter() {
+    if (!teleprompterOpen) return;
+    teleprompterManualOverride = false;
+    tpRecentering = true;
+    if (btnTeleprompterRecenter) {
+      btnTeleprompterRecenter.hidden = true;
+    }
+    const audioState = getTeleprompterAudioState();
+    updateTeleprompterSyncBadge(audioState);
+    if (audioState.duration > 0 && !audioState.active) {
+      const target = computeTeleprompterTargetScrollTop(audioState.currentTime, audioState.duration);
+      applyProgrammaticTpScroll(target);
+      tpRecentering = false;
+    }
+  }
+
+  function nudgeTeleprompterScroll(deltaPx) {
+    if (!teleprompterOpen || teleprompterEditing || !teleprompterViewport) return;
+    triggerTeleprompterManualOverride();
+    const maxScroll = Math.max(0, teleprompterViewport.scrollHeight - teleprompterViewport.clientHeight);
+    const nextTop = Math.max(0, Math.min(maxScroll, teleprompterViewport.scrollTop + deltaPx));
+    programmaticTpScrollUntil = performance.now() + 100;
+    lastProgrammaticTpScrollTop = nextTop;
+    teleprompterViewport.scrollTop = nextTop;
+  }
+
+  function stopTeleprompterLoop() {
+    if (teleprompterRafId !== null) {
+      cancelAnimationFrame(teleprompterRafId);
+      teleprompterRafId = null;
+    }
+  }
+
+  function teleprompterTick() {
+    if (!teleprompterOpen) {
+      teleprompterRafId = null;
+      return;
+    }
+
+    const audioState = getTeleprompterAudioState();
+    if (tpTimeDisplayEl) {
+      tpTimeDisplayEl.textContent = `${formatTime(audioState.currentTime)} / ${formatTime(audioState.duration)}`;
+    }
+    updateTeleprompterSyncBadge(audioState);
+
+    if (!teleprompterEditing && !teleprompterManualOverride && audioState.duration > 0 && teleprompterViewport) {
+      if (lastTpSyncedTime === null || Math.abs(audioState.currentTime - lastTpSyncedTime) > 0.05) {
+        lastTpSyncedTime = audioState.currentTime;
+        if (!audioState.active) {
+          tpRecentering = true;
+        }
+      }
+      const target = computeTeleprompterTargetScrollTop(audioState.currentTime, audioState.duration);
+      if (audioState.active || tpRecentering) {
+        const diff = target - teleprompterViewport.scrollTop;
+        if (Math.abs(diff) < 0.75) {
+          applyProgrammaticTpScroll(target);
+          tpRecentering = false;
+        } else {
+          const lerpFactor = tpRecentering
+            ? 0.22
+            : Math.min(0.28, Math.max(0.05, 0.1 * teleprompterScrollSpeed));
+          applyProgrammaticTpScroll(teleprompterViewport.scrollTop + diff * lerpFactor);
+        }
+      }
+    }
+
+    teleprompterRafId = requestAnimationFrame(teleprompterTick);
+  }
+
+  function syncTeleprompterTransportButtons() {
+    if (!btnTpPlay || !btnTpPause || !btnTpReset) return;
+    btnTpPlay.textContent = !isPlaying && tempoAtualSegundos > 0 ? '▶ Continuar' : '▶ Liberar';
+    btnTpPlay.disabled = !playbackBuffer;
+    btnTpPause.disabled = !playbackBuffer || !isPlaying;
+    btnTpReset.disabled = !playbackBuffer || (!isPlaying && tempoAtualSegundos <= 0);
+  }
+
+  function toggleTeleprompterEdit(forceState = null) {
+    const nextEditing = forceState === null ? !teleprompterEditing : Boolean(forceState);
+    if (nextEditing && !selectedSong) {
+      setPlaybackStatus('Selecione uma música antes de editar a letra.', 'error');
+      return;
+    }
+
+    teleprompterEditing = nextEditing;
+    if (btnTpEditLyrics) {
+      btnTpEditLyrics.classList.toggle('is-active', nextEditing);
+    }
+    if (tpEditorPanel) {
+      tpEditorPanel.hidden = !nextEditing;
+    }
+    if (tpEditStatusEl) {
+      tpEditStatusEl.textContent = '';
+      tpEditStatusEl.className = 'tp-edit-status';
+    }
+
+    if (nextEditing) {
+      if (btnTeleprompterRecenter) {
+        btnTeleprompterRecenter.hidden = true;
+      }
+      if (tpLyricsTextarea && selectedSong) {
+        tpLyricsTextarea.value = selectedSong.letra || '';
+        requestAnimationFrame(() => tpLyricsTextarea.focus());
+      }
+    } else {
+      updateTeleprompterSyncBadge(getTeleprompterAudioState());
+      if (teleprompterViewport && teleprompterOpen) {
+        requestAnimationFrame(() => teleprompterViewport.focus());
+      }
+    }
+  }
+
+  async function saveTeleprompterLyricsToGitHub() {
+    if (!selectedSong || isSavingTpLyrics || !tpLyricsTextarea) return;
+    const targetSongId = selectedSong.id;
+    const newLyrics = tpLyricsTextarea.value || '';
+
+    isSavingTpLyrics = true;
+    if (btnTpSaveLyrics) btnTpSaveLyrics.disabled = true;
+    if (tpEditStatusEl) {
+      tpEditStatusEl.className = 'tp-edit-status';
+      tpEditStatusEl.textContent = 'Salvando letra no GitHub...';
+    }
+
+    try {
+      const { nextList } = await mutateRepertorioInGitHub(
+        `Atualizar letra: ${selectedSong.titulo || targetSongId}`,
+        (list) => list.map((item) => (
+          item.id === targetSongId ? { ...item, letra: newLyrics } : item
+        ))
+      );
+
+      repertorio = nextList;
+      const updated = repertorio.find((item) => item.id === targetSongId);
+      if (updated) {
+        selectedSong = updated;
+      } else if (selectedSong.id === targetSongId) {
+        selectedSong.letra = newLyrics;
+      }
+
+      if (editingSongId === targetSongId && inputLetra) {
+        inputLetra.value = newLyrics;
+      }
+
+      broadcast({
+        acao: 'MUSICA_SELECIONADA',
+        musicaId: selectedSong.id,
+        titulo: selectedSong.titulo || null,
+        letra: newLyrics,
+        musicaAtualDados: buildCurrentSongData(),
+      });
+
+      renderSongsList();
+      renderTeleprompterLyrics();
+      toggleTeleprompterEdit(false);
+      setPlaybackStatus('Letra salva na nuvem e sincronizada com o teleprompter!', 'ready');
+    } catch (err) {
+      console.error('Erro ao salvar letra no GitHub:', err);
+      if (tpEditStatusEl) {
+        tpEditStatusEl.className = 'tp-edit-status error';
+        tpEditStatusEl.textContent = err.message === 'MISSING_CONFIG'
+          ? 'Configure o Token e Repositório em ⚙️ Config primeiro.'
+          : `Erro ao salvar: ${err.message}`;
+      }
+    } finally {
+      isSavingTpLyrics = false;
+      if (btnTpSaveLyrics) btnTpSaveLyrics.disabled = false;
+    }
+  }
+
+  function openTeleprompter() {
+    if (!teleprompterOverlay) return;
+    teleprompterOpen = true;
+    teleprompterManualOverride = false;
+    tpRecentering = false;
+    lastTpSyncedTime = null;
+    toggleTeleprompterEdit(false);
+    teleprompterOverlay.hidden = false;
+    renderTeleprompterLyrics();
+    syncTeleprompterTransportButtons();
+
+    requestAnimationFrame(() => {
+      const audioState = getTeleprompterAudioState();
+      if (audioState.duration > 0) {
+        const target = computeTeleprompterTargetScrollTop(audioState.currentTime, audioState.duration);
+        applyProgrammaticTpScroll(target);
+      } else {
+        applyProgrammaticTpScroll(0);
+      }
+      if (teleprompterViewport) {
+        teleprompterViewport.focus();
+      }
+    });
+
+    stopTeleprompterLoop();
+    teleprompterRafId = requestAnimationFrame(teleprompterTick);
+  }
+
+  function closeTeleprompter() {
+    if (!teleprompterOverlay) return;
+    teleprompterOpen = false;
+    tpRecentering = false;
+    toggleTeleprompterEdit(false);
+    teleprompterOverlay.hidden = true;
+    stopTeleprompterLoop();
+  }
+
+  // =========================================================
   // EVENT LISTENERS & INICIALIZAÇÃO
   // =========================================================
   if (btnOpenConfig) {
@@ -3491,7 +3988,112 @@
       }
     });
   }
+  if (btnOpenTeleprompter) {
+    btnOpenTeleprompter.addEventListener('click', openTeleprompter);
+  }
+  if (btnCloseTeleprompter) {
+    btnCloseTeleprompter.addEventListener('click', closeTeleprompter);
+  }
+  if (teleprompterOverlay) {
+    teleprompterOverlay.addEventListener('click', (event) => {
+      if (event.target === teleprompterOverlay) {
+        closeTeleprompter();
+      }
+    });
+  }
+  if (btnTpFontDec) {
+    btnTpFontDec.addEventListener('click', () => setTeleprompterFontSize(teleprompterFontSize - 4));
+  }
+  if (btnTpFontInc) {
+    btnTpFontInc.addEventListener('click', () => setTeleprompterFontSize(teleprompterFontSize + 4));
+  }
+  if (tpScrollSpeedSlider) {
+    tpScrollSpeedSlider.addEventListener('input', () => {
+      setTeleprompterScrollSpeed(Number(tpScrollSpeedSlider.value));
+    });
+  }
+  if (btnTpEditLyrics) {
+    btnTpEditLyrics.addEventListener('click', () => toggleTeleprompterEdit());
+  }
+  if (btnTpCancelEdit) {
+    btnTpCancelEdit.addEventListener('click', () => toggleTeleprompterEdit(false));
+  }
+  if (btnTpSaveLyrics) {
+    btnTpSaveLyrics.addEventListener('click', saveTeleprompterLyricsToGitHub);
+  }
+  if (btnTeleprompterRecenter) {
+    btnTeleprompterRecenter.addEventListener('click', recenterTeleprompter);
+  }
+  if (btnTpScrollUp && teleprompterViewport) {
+    btnTpScrollUp.addEventListener('click', () => {
+      const step = Math.max(120, Math.round(teleprompterViewport.clientHeight * 0.25));
+      nudgeTeleprompterScroll(-step);
+    });
+  }
+  if (btnTpScrollDown && teleprompterViewport) {
+    btnTpScrollDown.addEventListener('click', () => {
+      const step = Math.max(120, Math.round(teleprompterViewport.clientHeight * 0.25));
+      nudgeTeleprompterScroll(step);
+    });
+  }
+  if (btnTpPlay) {
+    btnTpPlay.addEventListener('click', () => startSyncedPlayback());
+  }
+  if (btnTpPause) {
+    btnTpPause.addEventListener('click', pauseAllPlayback);
+  }
+  if (btnTpReset) {
+    btnTpReset.addEventListener('click', resetPlaybackToStart);
+  }
+  if (teleprompterViewport) {
+    teleprompterViewport.addEventListener('wheel', triggerTeleprompterManualOverride, { passive: true });
+    teleprompterViewport.addEventListener('touchstart', triggerTeleprompterManualOverride, { passive: true });
+    teleprompterViewport.addEventListener('scroll', () => {
+      if (!teleprompterOpen || teleprompterEditing) return;
+      if (performance.now() <= programmaticTpScrollUntil) return;
+      if (
+        lastProgrammaticTpScrollTop !== null
+        && Math.abs(teleprompterViewport.scrollTop - lastProgrammaticTpScrollTop) <= 2
+      ) {
+        return;
+      }
+      triggerTeleprompterManualOverride();
+    });
+  }
   document.addEventListener('keydown', (event) => {
+    if (teleprompterOpen) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (teleprompterEditing) {
+          toggleTeleprompterEdit(false);
+        } else {
+          closeTeleprompter();
+        }
+        return;
+      }
+
+      const tagName = event.target && event.target.tagName ? event.target.tagName.toUpperCase() : '';
+      if (teleprompterEditing || tagName === 'INPUT' || tagName === 'TEXTAREA' || tagName === 'SELECT') {
+        return;
+      }
+
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        nudgeTeleprompterScroll(-140);
+        return;
+      }
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        nudgeTeleprompterScroll(140);
+        return;
+      }
+      if ((event.key === ' ' || event.key === 'Enter') && teleprompterManualOverride) {
+        event.preventDefault();
+        recenterTeleprompter();
+        return;
+      }
+    }
+
     if (event.key === 'Escape' && configModal && !configModal.hidden) {
       closeConfigModal();
     }
@@ -3855,6 +4457,7 @@
       clearTimeout(redundantSongTimer);
       redundantSongTimer = null;
     }
+    stopTeleprompterLoop();
     stopAlignPreview();
     stopLocalPlayback();
     if (peer) {
@@ -3865,6 +4468,24 @@
   });
 
   async function init() {
+    try {
+      const savedTpFont = localStorage.getItem(TP_FONT_STORAGE_KEY);
+      if (savedTpFont) {
+        setTeleprompterFontSize(Number(savedTpFont));
+      } else {
+        setTeleprompterFontSize(48);
+      }
+      const savedTpSpeed = localStorage.getItem(TP_SPEED_STORAGE_KEY);
+      if (savedTpSpeed) {
+        setTeleprompterScrollSpeed(Number(savedTpSpeed));
+      } else {
+        setTeleprompterScrollSpeed(1.0);
+      }
+    } catch (_) {
+      setTeleprompterFontSize(48);
+      setTeleprompterScrollSpeed(1.0);
+    }
+
     updatePcVolume(pcVolumeSlider.value);
     if (alignVolPlaybackSlider) {
       updatePreviewMixerGain('playback', alignVolPlaybackSlider.value);

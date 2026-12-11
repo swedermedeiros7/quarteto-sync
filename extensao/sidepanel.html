@@ -69,6 +69,9 @@
                   🔔 Pulso
                 </button>
               </div>
+              <button type="button" id="btn-open-teleprompter" class="btn-teleprompter" title="Abrir Teleprompter de Palco em tela cheia">
+                📜 Teleprompter
+              </button>
             </div>
 
             <div class="scrubber-block">
@@ -616,6 +619,75 @@
 
         <p id="config-status" class="config-status" role="status" aria-live="polite"></p>
       </form>
+    </div>
+  </div>
+
+  <!-- TELEPROMPTER DE PALCO -->
+  <div id="teleprompter-overlay" class="tp-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="tp-song-title">
+    <div class="tp-modal">
+      <header class="tp-header">
+        <div class="tp-title-block">
+          <h2 id="tp-song-title" class="tp-song-title">Nenhuma música selecionada</h2>
+          <div class="tp-meta-row">
+            <span id="tp-time-display" class="tp-time-display">00:00 / 00:00</span>
+            <span id="tp-sync-mode-badge" class="tp-sync-badge">Aguardando áudio</span>
+          </div>
+        </div>
+
+        <div class="tp-controls">
+          <div class="tp-control-group" title="Tamanho da fonte (32px a 76px)">
+            <button type="button" id="btn-tp-font-dec" class="tp-ctrl-btn" aria-label="Diminuir fonte">A-</button>
+            <span id="tp-font-size-label" class="tp-ctrl-val">48px</span>
+            <button type="button" id="btn-tp-font-inc" class="tp-ctrl-btn" aria-label="Aumentar fonte">A+</button>
+          </div>
+
+          <label class="tp-speed-group" for="tp-scroll-speed" title="Velocidade / Suavização da rolagem automática">
+            <span class="tp-speed-title">Rolagem</span>
+            <input type="range" id="tp-scroll-speed" min="0.5" max="2.0" step="0.05" value="1.0">
+            <span id="tp-speed-label" class="tp-ctrl-val">1.00x</span>
+          </label>
+
+          <button type="button" id="btn-tp-edit-lyrics" class="tp-ctrl-btn tp-btn-edit">✏️ Editar Letra</button>
+          <button type="button" id="btn-close-teleprompter" class="tp-ctrl-btn tp-btn-close" aria-label="Fechar teleprompter">✕ Fechar</button>
+        </div>
+      </header>
+
+      <div class="tp-stage-wrap">
+        <div class="tp-reading-guide" aria-hidden="true"></div>
+
+        <div id="teleprompter-viewport" class="tp-viewport" tabindex="0">
+          <div id="tp-lyrics-display" class="tp-lyrics-display">Selecione uma música no repertório para exibir a letra no teleprompter.</div>
+        </div>
+
+        <button type="button" id="btn-teleprompter-recenter" class="tp-recenter-btn" hidden>
+          🎯 Re-centralizar (Sincronizar)
+        </button>
+
+        <div id="tp-editor-panel" class="tp-editor-panel" hidden>
+          <div class="tp-editor-header">
+            <span>✏️ Editando letra (dica: aceita timestamps opcionais como <code>[00:45]</code> no início da linha)</span>
+            <span id="tp-edit-status" class="tp-edit-status" role="status" aria-live="polite"></span>
+          </div>
+          <textarea id="tp-lyrics-textarea" class="tp-lyrics-textarea" placeholder="Cole ou digite a letra da música aqui..."></textarea>
+          <div class="tp-editor-actions">
+            <button type="button" id="btn-tp-cancel-edit" class="tp-ctrl-btn">Cancelar</button>
+            <button type="button" id="btn-tp-save-lyrics" class="tp-btn-save">💾 Salvar Letra na Nuvem</button>
+          </div>
+        </div>
+      </div>
+
+      <footer class="tp-footer">
+        <div class="tp-footer-manual">
+          <button type="button" id="btn-tp-scroll-up" class="tp-foot-btn">⬆️ Subir</button>
+          <button type="button" id="btn-tp-scroll-down" class="tp-foot-btn">⬇️ Descer</button>
+          <span class="tp-shortcut-hint">↑/↓ rolar • Espaço re-centralizar • Esc fechar</span>
+        </div>
+        <div class="tp-footer-transport">
+          <button type="button" id="btn-tp-play" class="tp-foot-btn tp-foot-play" disabled>▶ Liberar</button>
+          <button type="button" id="btn-tp-pause" class="tp-foot-btn tp-foot-pause" disabled>⏸ Pausar</button>
+          <button type="button" id="btn-tp-reset" class="tp-foot-btn tp-foot-reset" disabled>⏮ Zerar</button>
+        </div>
+      </footer>
     </div>
   </div>
 
