@@ -17,10 +17,10 @@
       }
     ],
     "offsets": {
-      "tenor1": 0,
-      "tenor2": 0,
+      "tenor1": 0.46,
+      "tenor2": 0.46,
       "baritono": 0.46,
-      "baixo": 0
+      "baixo": 0.46
     }
   },
   {
