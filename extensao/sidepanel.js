@@ -1,7 +1,9 @@
 (() => {
   'use strict';
 
-  const HOST_ID = 'quarteto-regente-sync';
+  let HOST_ID = 'quarteto-regente-sync';
+  const ROOM_ID_STORAGE_KEY = 'quarteto_persistent_room_id';
+  const ROOM_PASSWORD_STORAGE_KEY = 'quarteto_persistent_room_password';
   const DEFAULT_REPO = 'swedermedeiros7/quarteto-sync';
   const WORKFLOW_FILE = 'converter-audios.yml';
   const COUNTDOWN_MS = 2000;
@@ -35,6 +37,7 @@
 
   const voiceLights = Array.from(document.querySelectorAll('.voice-light'));
   const connectedCountEl = document.getElementById('connected-count');
+  const roomIdDisplayEl = document.getElementById('room-id-display');
   const roomPasswordDisplayEl = document.getElementById('room-password-display');
   const btnRegenPassword = document.getElementById('btn-regen-password');
   const btnCopyCantores = document.getElementById('btn-copy-cantores');
@@ -168,6 +171,10 @@
   const connections = new Map();
   const peerClockMeta = new Map();
   const authenticatedPeers = new Set();
+  function generateRoomId() {
+    return `quarteto-${1000 + Math.floor(Math.random() * 9000)}`;
+  }
+
   function generateRoomPassword() {
     return String(1000 + Math.floor(Math.random() * 9000));
   }
@@ -411,32 +418,110 @@
   // PEERJS HOST, SENHA DA SALA & SEMÁFORO DE VOZES
   // =========================================================
   function renderRoomPassword() {
+    if (roomIdDisplayEl) {
+      roomIdDisplayEl.textContent = HOST_ID;
+    }
     if (roomPasswordDisplayEl) {
       roomPasswordDisplayEl.textContent = roomPassword;
     }
   }
 
-  function regenerateRoomPassword() {
-    let next = generateRoomPassword();
-    while (next === roomPassword) {
-      next = generateRoomPassword();
+  async function savePersistentRoomCredentials() {
+    const payload = {
+      [ROOM_ID_STORAGE_KEY]: HOST_ID,
+      [ROOM_PASSWORD_STORAGE_KEY]: roomPassword,
+    };
+    try {
+      localStorage.setItem(ROOM_ID_STORAGE_KEY, HOST_ID);
+      localStorage.setItem(ROOM_PASSWORD_STORAGE_KEY, roomPassword);
+    } catch (_) {}
+    if (chrome && chrome.storage && chrome.storage.local) {
+      await new Promise((resolve) => {
+        chrome.storage.local.set(payload, resolve);
+      });
     }
-    roomPassword = next;
+  }
+
+  async function loadPersistentRoomCredentials() {
+    let savedId = '';
+    let savedPassword = '';
+
+    if (chrome && chrome.storage && chrome.storage.local) {
+      const items = await new Promise((resolve) => {
+        chrome.storage.local.get(
+          {
+            [ROOM_ID_STORAGE_KEY]: '',
+            [ROOM_PASSWORD_STORAGE_KEY]: '',
+          },
+          resolve
+        );
+      });
+      savedId = typeof items[ROOM_ID_STORAGE_KEY] === 'string' ? items[ROOM_ID_STORAGE_KEY].trim() : '';
+      savedPassword = typeof items[ROOM_PASSWORD_STORAGE_KEY] === 'string'
+        ? items[ROOM_PASSWORD_STORAGE_KEY].trim()
+        : '';
+    } else {
+      try {
+        savedId = (localStorage.getItem(ROOM_ID_STORAGE_KEY) || '').trim();
+        savedPassword = (localStorage.getItem(ROOM_PASSWORD_STORAGE_KEY) || '').trim();
+      } catch (_) {}
+    }
+
+    let created = false;
+    if (!savedId) {
+      savedId = generateRoomId();
+      created = true;
+    }
+    if (!savedPassword) {
+      savedPassword = generateRoomPassword();
+      created = true;
+    }
+
+    HOST_ID = savedId;
+    roomPassword = savedPassword;
+    if (created) {
+      await savePersistentRoomCredentials();
+    }
+  }
+
+  async function regenerateRoomPassword() {
+    const confirmed = window.confirm(
+      `Gerar um novo código de sala e nova senha?\n\nOs links anteriores da sala ${HOST_ID} deixarão de funcionar e você precisará enviar os novos convites.`
+    );
+    if (!confirmed) return;
+
+    let nextRoomId = generateRoomId();
+    while (nextRoomId === HOST_ID) {
+      nextRoomId = generateRoomId();
+    }
+
+    let nextPassword = generateRoomPassword();
+    while (nextPassword === roomPassword) {
+      nextPassword = generateRoomPassword();
+    }
+
+    HOST_ID = nextRoomId;
+    roomPassword = nextPassword;
     authenticatedPeers.clear();
+    await savePersistentRoomCredentials();
     renderRoomPassword();
+
     for (const conn of connections.values()) {
       if (conn && conn.open) {
         try {
-          conn.send({ acao: 'AUTH_ERROR', motivo: 'A senha da sala foi alterada pelo diretor!' });
+          conn.send({ acao: 'AUTH_ERROR', motivo: 'Sala e senha atualizadas pelo diretor!' });
         } catch (_) {}
-        setTimeout(() => {
-          try {
-            if (conn && conn.open) conn.close();
-          } catch (_) {}
-        }, 120);
       }
     }
-    setPlaybackStatus(`Nova senha da sala gerada: ${roomPassword}. Envie o novo convite.`, 'ready');
+
+    setTimeout(() => {
+      initHostPeer();
+    }, 150);
+
+    setPlaybackStatus(
+      `Nova sala ${HOST_ID} • Senha ${roomPassword} salva! Envie os novos links.`,
+      'ready'
+    );
   }
 
   function rejectUnauthorizedPeer(conn, motivo = 'Senha da sala incorreta!') {
@@ -5704,6 +5789,7 @@
     }
     updateTransportUI();
     updateAlignUI();
+    await loadPersistentRoomCredentials();
     renderRoomPassword();
     renderAllWaveforms();
     renderMarkers();

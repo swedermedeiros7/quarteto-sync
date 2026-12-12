@@ -92,6 +92,7 @@
   const btnBtPlus = document.getElementById('btn-bt-plus');
   const btCompValueEl = document.getElementById('bt-comp-value');
   const lyricsContainer = document.getElementById('lyrics-container');
+  const btnToggleExpandLyrics = document.getElementById('btn-toggle-expand-lyrics');
   const lyricsTextEl = document.getElementById('lyrics-text');
 
   const countdownOverlay = document.getElementById('countdown-overlay');
@@ -135,6 +136,7 @@
   let parsedTimedLyrics = null;
   let activeLyricLineIndex = -1;
   let lastAutoLyricScrollPos = -1;
+  let isLyricsExpanded = false;
   let lastProcessedCommandSeq = 0;
 
   let occupiedVoices = {};
@@ -311,27 +313,14 @@
     }
   }
 
-  function parseTimedLyricsLines(rawText) {
+  function stripLyricsTimestamps(rawText) {
     const clean = typeof rawText === 'string' ? rawText.trim() : '';
-    if (!clean) return null;
-    const rawLines = clean.split(/\r?\n/);
-    const timed = [];
-    const tsRegex = /^\[(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?\]\s*(.*)$/;
-    for (const rawLine of rawLines) {
-      const m = rawLine.trim().match(tsRegex);
-      if (!m) continue;
-      const mins = Number(m[1]);
-      const secs = Number(m[2]);
-      const fracRaw = m[3] || '';
-      const frac = fracRaw ? Number(`0.${fracRaw}`) : 0;
-      const timeSec = (mins * 60) + secs + frac;
-      if (Number.isFinite(timeSec)) {
-        timed.push({ time: timeSec, text: (m[4] || '').trim() || '♪' });
-      }
-    }
-    if (timed.length < 2) return null;
-    timed.sort((a, b) => a.time - b.time);
-    return timed;
+    if (!clean) return '';
+    return clean
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^\s*(?:\[\d{1,2}:\d{2}(?:[.,]\d{1,3})?\]\s*)+/, '').trimEnd())
+      .join('\n')
+      .trim();
   }
 
   function resetLyricsScroll(smooth = false) {
@@ -339,57 +328,20 @@
     lastAutoLyricScrollPos = -1;
     if (!lyricsContainer) return;
     lyricsContainer.scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'auto' });
-    const lines = lyricsTextEl ? Array.from(lyricsTextEl.querySelectorAll('.lyric-line')) : [];
-    for (const lineEl of lines) {
-      lineEl.classList.remove('is-past', 'is-current');
-    }
   }
 
-  function syncLyricsScroll(currentSec) {
-    if (IS_MESA_MODE) return;
-    if (!lyricsContainer || !lyricsTextEl) return;
-    if (lyricsTextEl.classList.contains('lyrics-empty')) return;
+  function syncLyricsScroll() {
+    // Letra estática: rolagem 100% manual no celular do cantor
+    return;
+  }
 
-    const pos = Math.max(0, Number(currentSec) || 0);
-
-    if (parsedTimedLyrics && parsedTimedLyrics.length > 0) {
-      let nextIdx = -1;
-      for (let i = 0; i < parsedTimedLyrics.length; i += 1) {
-        if (parsedTimedLyrics[i].time <= pos + 0.2) {
-          nextIdx = i;
-        } else {
-          break;
-        }
-      }
-      if (nextIdx === activeLyricLineIndex) return;
-      activeLyricLineIndex = nextIdx;
-
-      const lineEls = Array.from(lyricsTextEl.querySelectorAll('.lyric-line'));
-      lineEls.forEach((el, idx) => {
-        el.classList.toggle('is-past', nextIdx >= 0 && idx < nextIdx);
-        el.classList.toggle('is-current', idx === nextIdx);
-      });
-
-      if (nextIdx >= 0 && lineEls[nextIdx]) {
-        const targetEl = lineEls[nextIdx];
-        const targetTop = Math.max(
-          0,
-          targetEl.offsetTop - (lyricsContainer.clientHeight * 0.36) + (targetEl.clientHeight / 2)
-        );
-        lyricsContainer.scrollTo({ top: targetTop, behavior: 'smooth' });
-      }
-      return;
-    }
-
-    if (audioBuffer && audioBuffer.duration > 0) {
-      const maxScroll = Math.max(0, lyricsContainer.scrollHeight - lyricsContainer.clientHeight);
-      if (maxScroll <= 0) return;
-      const ratio = Math.max(0, Math.min(1, pos / audioBuffer.duration));
-      const targetTop = Math.round(maxScroll * ratio);
-      if (Math.abs(targetTop - lastAutoLyricScrollPos) >= 6) {
-        lastAutoLyricScrollPos = targetTop;
-        lyricsContainer.scrollTop = targetTop;
-      }
+  function setLyricsExpanded(expanded) {
+    isLyricsExpanded = Boolean(expanded && !IS_MESA_MODE);
+    document.body.classList.toggle('is-lyrics-expanded', isLyricsExpanded);
+    if (btnToggleExpandLyrics) {
+      btnToggleExpandLyrics.textContent = isLyricsExpanded ? '✕ Recolher' : '⛶ Expandir Letra';
+      btnToggleExpandLyrics.classList.toggle('is-expanded', isLyricsExpanded);
+      btnToggleExpandLyrics.setAttribute('aria-pressed', isLyricsExpanded ? 'true' : 'false');
     }
   }
 
@@ -399,20 +351,9 @@
     lastAutoLyricScrollPos = -1;
 
     if (typeof letra === 'string' && letra.trim()) {
-      const timed = parseTimedLyricsLines(letra);
-      lyricsTextEl.innerHTML = '';
-      lyricsTextEl.classList.remove('lyrics-empty');
-      if (timed) {
-        parsedTimedLyrics = timed;
-        for (const item of timed) {
-          const lineEl = document.createElement('div');
-          lineEl.className = 'lyric-line';
-          lineEl.textContent = item.text;
-          lyricsTextEl.appendChild(lineEl);
-        }
-      } else {
-        lyricsTextEl.textContent = letra;
-      }
+      const cleanLyrics = stripLyricsTimestamps(letra);
+      lyricsTextEl.textContent = cleanLyrics || 'Letra não informada para esta música.';
+      lyricsTextEl.classList.toggle('lyrics-empty', !cleanLyrics);
     } else if (typeof letra === 'string') {
       lyricsTextEl.textContent = 'Letra não informada para esta música.';
       lyricsTextEl.classList.add('lyrics-empty');
@@ -869,7 +810,6 @@
     if (!preserveOffset) {
       pausedOffset = 0;
       updateTimeDisplay(0);
-      resetLyricsScroll(false);
     }
     if (resetPending) {
       pendingCountdown = null;
@@ -984,7 +924,6 @@
         mesaEndedNaturally = true;
         cancelTimerLoop();
         updateTimeDisplay(0);
-        resetLyricsScroll(true);
         setPlaybackStatus('Música finalizada — aguardando o diretor...', 'ready');
         updateMesaPlayButtonState();
       }
@@ -1558,6 +1497,7 @@
     }
 
     cancelVoicePreload();
+    setLyricsExpanded(false);
     mesaRemotePlayPending = false;
     mesaFinishedLocked = false;
     mesaEndedNaturally = false;
@@ -1982,7 +1922,6 @@
         pausedOffset = 0;
         stopAudioPlayback(false);
         updateTimeDisplay(0);
-        resetLyricsScroll(true);
         setPlaybackStatus('⏹️ Parado pelo regente — aguardando...', 'ready');
         updateMesaPlayButtonState();
         break;
@@ -2062,11 +2001,6 @@
         if (lobbyLiveBadge) lobbyLiveBadge.hidden = true;
         stopLocalAudio(true);
         updateTimeDisplay(pausedOffset);
-        if (pausedOffset === 0) {
-          resetLyricsScroll(true);
-        } else {
-          syncLyricsScroll(pausedOffset);
-        }
         setPlaybackStatus(
           pausedOffset === 0
             ? 'No início (00:00) — aguardando o diretor...'
@@ -2211,11 +2145,6 @@
             pausedOffset = typeof rawOffset === 'number' ? Math.max(0, rawOffset) : 0;
             stopLocalAudio(true);
             updateTimeDisplay(pausedOffset);
-            if (pausedOffset === 0) {
-              resetLyricsScroll(false);
-            } else {
-              syncLyricsScroll(pausedOffset);
-            }
             setPlaybackStatus(
               pausedOffset > 0
                 ? `Pausado em ${formatTime(pausedOffset)} — aguardando...`
@@ -2546,6 +2475,9 @@
 
   if (btnRemotePlay) {
     btnRemotePlay.addEventListener('click', sendRemotePlayCommand);
+  }
+  if (btnToggleExpandLyrics) {
+    btnToggleExpandLyrics.addEventListener('click', () => setLyricsExpanded(!isLyricsExpanded));
   }
 
   volumeSlider.addEventListener('input', (event) => {

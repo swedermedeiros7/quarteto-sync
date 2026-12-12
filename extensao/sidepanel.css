@@ -2944,8 +2944,18 @@ body {
 
 .room-password-pill strong {
   color: #fde68a;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   font-weight: 800;
+}
+
+.room-password-pill strong#room-id-display {
+  color: #7dd3fc;
+  letter-spacing: 0.02em;
+}
+
+.room-cred-sep {
+  color: #475569;
+  font-weight: 700;
 }
 
 .btn-regen-password {
