@@ -210,6 +210,7 @@
             <button type="button" id="btn-save-offsets" class="btn-small btn-save-offsets" disabled>
               💾 Salvar Alinhamento
             </button>
+            <span id="offsets-saved-badge" class="offsets-saved-badge" hidden>✅ Salvo com Sucesso!</span>
           </div>
         </div>
 
@@ -311,31 +312,36 @@
                   <span class="voice-listening-badge" hidden>🔊 OUVINDO AGORA</span>
                 </div>
                 <div class="waveform-track-controls">
-                  <div class="voice-offset-editor">
-                    <input
-                      type="number"
-                      class="voice-offset-manual"
-                      step="0.01"
-                      min="-60"
-                      max="60"
-                      value="0.00"
-                      aria-label="Deslocamento em segundos de 1º Tenor"
-                      disabled
-                    >
-                    <span class="voice-offset-unit">s</span>
-                  </div>
-                  <button
-                    type="button"
-                    class="btn-apply-all-offset"
-                    title="Aplicar este deslocamento a todas as 4 vozes"
-                    disabled
-                  >📋 Aplicar a todas</button>
                   <div class="voice-preview-group">
                     <button type="button" class="btn-preview-voice" disabled title="Ouvir ou continuar 1º Tenor com Playback">▶️ Ouvir</button>
                     <button type="button" class="btn-preview-pause-voice" disabled title="Pausar pré-escuta">⏸️</button>
                     <button type="button" class="btn-preview-restart-voice" disabled title="Reiniciar pré-escuta do início">⏮️</button>
                   </div>
                 </div>
+              </div>
+              <div class="waveform-offset-row">
+                <div class="voice-offset-bar" role="group" aria-label="Ajuste fino de tempo de 1º Tenor">
+                  <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="-0.5" disabled title="Recuar 0.50s">-0.5s</button>
+                  <button type="button" class="btn-offset-step btn-offset-fine" data-delta="-0.05" disabled title="Recuar 50ms">-0.05s</button>
+                  <input
+                    type="text"
+                    inputmode="decimal"
+                    class="voice-offset-manual"
+                    value="+0.00s"
+                    autocomplete="off"
+                    spellcheck="false"
+                    aria-label="Deslocamento em segundos de 1º Tenor"
+                    disabled
+                  >
+                  <button type="button" class="btn-offset-step btn-offset-fine" data-delta="0.05" disabled title="Avançar 50ms">+0.05s</button>
+                  <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="0.5" disabled title="Avançar 0.50s">+0.5s</button>
+                </div>
+                <button
+                  type="button"
+                  class="btn-apply-all-offset"
+                  title="Replicar este deslocamento para todas as 4 vozes"
+                  disabled
+                >🧲 Alinhar Todas por Esta</button>
               </div>
               <div class="waveform-canvas-wrap">
                 <canvas class="waveform-canvas waveform-canvas-voice" height="58"></canvas>
@@ -350,31 +356,36 @@
                   <span class="voice-listening-badge" hidden>🔊 OUVINDO AGORA</span>
                 </div>
                 <div class="waveform-track-controls">
-                  <div class="voice-offset-editor">
-                    <input
-                      type="number"
-                      class="voice-offset-manual"
-                      step="0.01"
-                      min="-60"
-                      max="60"
-                      value="0.00"
-                      aria-label="Deslocamento em segundos de 2º Tenor"
-                      disabled
-                    >
-                    <span class="voice-offset-unit">s</span>
-                  </div>
-                  <button
-                    type="button"
-                    class="btn-apply-all-offset"
-                    title="Aplicar este deslocamento a todas as 4 vozes"
-                    disabled
-                  >📋 Aplicar a todas</button>
                   <div class="voice-preview-group">
                     <button type="button" class="btn-preview-voice" disabled title="Ouvir ou continuar 2º Tenor com Playback">▶️ Ouvir</button>
                     <button type="button" class="btn-preview-pause-voice" disabled title="Pausar pré-escuta">⏸️</button>
                     <button type="button" class="btn-preview-restart-voice" disabled title="Reiniciar pré-escuta do início">⏮️</button>
                   </div>
                 </div>
+              </div>
+              <div class="waveform-offset-row">
+                <div class="voice-offset-bar" role="group" aria-label="Ajuste fino de tempo de 2º Tenor">
+                  <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="-0.5" disabled title="Recuar 0.50s">-0.5s</button>
+                  <button type="button" class="btn-offset-step btn-offset-fine" data-delta="-0.05" disabled title="Recuar 50ms">-0.05s</button>
+                  <input
+                    type="text"
+                    inputmode="decimal"
+                    class="voice-offset-manual"
+                    value="+0.00s"
+                    autocomplete="off"
+                    spellcheck="false"
+                    aria-label="Deslocamento em segundos de 2º Tenor"
+                    disabled
+                  >
+                  <button type="button" class="btn-offset-step btn-offset-fine" data-delta="0.05" disabled title="Avançar 50ms">+0.05s</button>
+                  <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="0.5" disabled title="Avançar 0.50s">+0.5s</button>
+                </div>
+                <button
+                  type="button"
+                  class="btn-apply-all-offset"
+                  title="Replicar este deslocamento para todas as 4 vozes"
+                  disabled
+                >🧲 Alinhar Todas por Esta</button>
               </div>
               <div class="waveform-canvas-wrap">
                 <canvas class="waveform-canvas waveform-canvas-voice" height="58"></canvas>
@@ -389,31 +400,36 @@
                   <span class="voice-listening-badge" hidden>🔊 OUVINDO AGORA</span>
                 </div>
                 <div class="waveform-track-controls">
-                  <div class="voice-offset-editor">
-                    <input
-                      type="number"
-                      class="voice-offset-manual"
-                      step="0.01"
-                      min="-60"
-                      max="60"
-                      value="0.00"
-                      aria-label="Deslocamento em segundos de Barítono"
-                      disabled
-                    >
-                    <span class="voice-offset-unit">s</span>
-                  </div>
-                  <button
-                    type="button"
-                    class="btn-apply-all-offset"
-                    title="Aplicar este deslocamento a todas as 4 vozes"
-                    disabled
-                  >📋 Aplicar a todas</button>
                   <div class="voice-preview-group">
                     <button type="button" class="btn-preview-voice" disabled title="Ouvir ou continuar Barítono com Playback">▶️ Ouvir</button>
                     <button type="button" class="btn-preview-pause-voice" disabled title="Pausar pré-escuta">⏸️</button>
                     <button type="button" class="btn-preview-restart-voice" disabled title="Reiniciar pré-escuta do início">⏮️</button>
                   </div>
                 </div>
+              </div>
+              <div class="waveform-offset-row">
+                <div class="voice-offset-bar" role="group" aria-label="Ajuste fino de tempo de Barítono">
+                  <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="-0.5" disabled title="Recuar 0.50s">-0.5s</button>
+                  <button type="button" class="btn-offset-step btn-offset-fine" data-delta="-0.05" disabled title="Recuar 50ms">-0.05s</button>
+                  <input
+                    type="text"
+                    inputmode="decimal"
+                    class="voice-offset-manual"
+                    value="+0.00s"
+                    autocomplete="off"
+                    spellcheck="false"
+                    aria-label="Deslocamento em segundos de Barítono"
+                    disabled
+                  >
+                  <button type="button" class="btn-offset-step btn-offset-fine" data-delta="0.05" disabled title="Avançar 50ms">+0.05s</button>
+                  <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="0.5" disabled title="Avançar 0.50s">+0.5s</button>
+                </div>
+                <button
+                  type="button"
+                  class="btn-apply-all-offset"
+                  title="Replicar este deslocamento para todas as 4 vozes"
+                  disabled
+                >🧲 Alinhar Todas por Esta</button>
               </div>
               <div class="waveform-canvas-wrap">
                 <canvas class="waveform-canvas waveform-canvas-voice" height="58"></canvas>
@@ -428,31 +444,36 @@
                   <span class="voice-listening-badge" hidden>🔊 OUVINDO AGORA</span>
                 </div>
                 <div class="waveform-track-controls">
-                  <div class="voice-offset-editor">
-                    <input
-                      type="number"
-                      class="voice-offset-manual"
-                      step="0.01"
-                      min="-60"
-                      max="60"
-                      value="0.00"
-                      aria-label="Deslocamento em segundos de Baixo"
-                      disabled
-                    >
-                    <span class="voice-offset-unit">s</span>
-                  </div>
-                  <button
-                    type="button"
-                    class="btn-apply-all-offset"
-                    title="Aplicar este deslocamento a todas as 4 vozes"
-                    disabled
-                  >📋 Aplicar a todas</button>
                   <div class="voice-preview-group">
                     <button type="button" class="btn-preview-voice" disabled title="Ouvir ou continuar Baixo com Playback">▶️ Ouvir</button>
                     <button type="button" class="btn-preview-pause-voice" disabled title="Pausar pré-escuta">⏸️</button>
                     <button type="button" class="btn-preview-restart-voice" disabled title="Reiniciar pré-escuta do início">⏮️</button>
                   </div>
                 </div>
+              </div>
+              <div class="waveform-offset-row">
+                <div class="voice-offset-bar" role="group" aria-label="Ajuste fino de tempo de Baixo">
+                  <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="-0.5" disabled title="Recuar 0.50s">-0.5s</button>
+                  <button type="button" class="btn-offset-step btn-offset-fine" data-delta="-0.05" disabled title="Recuar 50ms">-0.05s</button>
+                  <input
+                    type="text"
+                    inputmode="decimal"
+                    class="voice-offset-manual"
+                    value="+0.00s"
+                    autocomplete="off"
+                    spellcheck="false"
+                    aria-label="Deslocamento em segundos de Baixo"
+                    disabled
+                  >
+                  <button type="button" class="btn-offset-step btn-offset-fine" data-delta="0.05" disabled title="Avançar 50ms">+0.05s</button>
+                  <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="0.5" disabled title="Avançar 0.50s">+0.5s</button>
+                </div>
+                <button
+                  type="button"
+                  class="btn-apply-all-offset"
+                  title="Replicar este deslocamento para todas as 4 vozes"
+                  disabled
+                >🧲 Alinhar Todas por Esta</button>
               </div>
               <div class="waveform-canvas-wrap">
                 <canvas class="waveform-canvas waveform-canvas-voice" height="58"></canvas>
