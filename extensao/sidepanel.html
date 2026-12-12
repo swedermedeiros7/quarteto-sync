@@ -477,6 +477,25 @@
         </div>
 
         <div class="col-body">
+          <div class="section-block batch-import-card">
+            <button type="button" id="btn-import-txt" class="btn-import-txt">
+              📄 Importar Kits (.txt)
+            </button>
+            <input type="file" id="input-import-txt" accept=".txt" hidden>
+            <p class="batch-import-hint">
+              Aceita blocos separados por linha em branco: 2 linhas (Título + Pasta MEGA com os 5 áudios), 3 linhas (Título + Playback + Pasta MEGA) ou 6 linhas (Título + Playback + 4 vozes), com busca automática de letra.
+            </p>
+            <div id="batch-import-status" class="workflow-status-box batch-import-status" hidden>
+              <div class="workflow-status-header">
+                <span id="batch-import-badge" class="workflow-badge">Importando</span>
+                <a id="batch-import-link" class="workflow-link" href="#" target="_blank" rel="noopener noreferrer" hidden>
+                  Ver Actions ↗
+                </a>
+              </div>
+              <p id="batch-import-text" class="workflow-status-text"></p>
+            </div>
+          </div>
+
           <details id="drawer-cadastrar" class="section-block drawer-card">
             <summary class="drawer-summary">➕ Cadastrar / Editar Música</summary>
 
@@ -488,11 +507,11 @@
 
               <form id="form-cadastrar" class="form-stack">
                 <div class="field-group">
-                  <label for="input-url-playback">Link do Playback (YouTube ou URL direta)</label>
+                  <label for="input-url-playback">Link do Playback (MEGA ou YouTube)</label>
                   <input
                     type="url"
                     id="input-url-playback"
-                    placeholder="https://www.youtube.com/watch?v=..."
+                    placeholder="https://mega.nz/... ou https://youtube.com/..."
                     required
                   >
                   <span id="lookup-status" class="field-hint">Cole o link do playback para buscar título e letra automaticamente.</span>
@@ -507,34 +526,43 @@
                 </div>
 
                 <div class="field-group">
-                  <label for="input-letra">Letra</label>
+                  <label for="input-letra">Letra (opcional — busca automática se vazio)</label>
                   <textarea
                     id="input-letra"
                     rows="4"
-                    placeholder="Cole ou edite a letra da música..."
-                    required
+                    placeholder="Cole, edite ou deixe vazio para buscar automaticamente na nuvem..."
                   ></textarea>
+                </div>
+
+                <div class="field-group mega-folder-field">
+                  <label for="input-mega-kit-folder">📦 Pasta do Kit no MEGA (opcional)</label>
+                  <input
+                    type="url"
+                    id="input-mega-kit-folder"
+                    placeholder="https://mega.nz/folder/..."
+                  >
+                  <span class="field-hint">Se informar a pasta pública do MEGA, os 4 links de voz abaixo ficam opcionais.</span>
                 </div>
 
                 <div class="voices-inputs-grid">
                   <div class="field-group">
                     <label for="input-url-tenor1">Link 1º Tenor</label>
-                    <input type="url" id="input-url-tenor1" placeholder="https://..." required>
+                    <input type="url" id="input-url-tenor1" placeholder="https://mega.nz/... ou https://youtube.com/..." required>
                   </div>
 
                   <div class="field-group">
                     <label for="input-url-tenor2">Link 2º Tenor</label>
-                    <input type="url" id="input-url-tenor2" placeholder="https://..." required>
+                    <input type="url" id="input-url-tenor2" placeholder="https://mega.nz/... ou https://youtube.com/..." required>
                   </div>
 
                   <div class="field-group">
                     <label for="input-url-baritono">Link Barítono</label>
-                    <input type="url" id="input-url-baritono" placeholder="https://..." required>
+                    <input type="url" id="input-url-baritono" placeholder="https://mega.nz/... ou https://youtube.com/..." required>
                   </div>
 
                   <div class="field-group">
                     <label for="input-url-baixo">Link Baixo</label>
-                    <input type="url" id="input-url-baixo" placeholder="https://..." required>
+                    <input type="url" id="input-url-baixo" placeholder="https://mega.nz/... ou https://youtube.com/..." required>
                   </div>
                 </div>
 

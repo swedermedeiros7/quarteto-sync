@@ -86,12 +86,19 @@
   const editModeBanner = document.getElementById('edit-mode-banner');
   const editModeText = document.getElementById('edit-mode-text');
   const btnCancelEdit = document.getElementById('btn-cancel-edit');
+  const btnImportTxt = document.getElementById('btn-import-txt');
+  const inputImportTxt = document.getElementById('input-import-txt');
+  const batchImportStatusBox = document.getElementById('batch-import-status');
+  const batchImportBadge = document.getElementById('batch-import-badge');
+  const batchImportLink = document.getElementById('batch-import-link');
+  const batchImportText = document.getElementById('batch-import-text');
   const formCadastrar = document.getElementById('form-cadastrar');
   const inputUrlPlayback = document.getElementById('input-url-playback');
   const lookupStatusEl = document.getElementById('lookup-status');
   const inputTitulo = document.getElementById('input-titulo');
   const btnSearchLyrics = document.getElementById('btn-search-lyrics');
   const inputLetra = document.getElementById('input-letra');
+  const inputMegaKitFolder = document.getElementById('input-mega-kit-folder');
   const inputUrlTenor1 = document.getElementById('input-url-tenor1');
   const inputUrlTenor2 = document.getElementById('input-url-tenor2');
   const inputUrlBaritono = document.getElementById('input-url-baritono');
@@ -216,6 +223,7 @@
   let editingSongId = null;
   let editingOriginalLinks = null;
   let isDeletingSong = false;
+  let isBatchImporting = false;
   let songSearchQuery = '';
   let convertingSongId = null;
 
@@ -3191,17 +3199,35 @@
     }
   }
 
+  function isValidHttpUrl(value) {
+    try {
+      const parsed = new URL(String(value || '').trim());
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function isMegaUrl(value) {
+    return isValidHttpUrl(value) && /mega\.nz/i.test(String(value || ''));
+  }
+
   async function lookupYoutubeMetadata(url) {
     const trimmed = (url || '').trim();
     if (!trimmed || trimmed === lastLookedUpUrl) return;
 
-    try {
-      new URL(trimmed);
-    } catch (_) {
+    if (!isValidHttpUrl(trimmed)) {
       return;
     }
 
     lastLookedUpUrl = trimmed;
+
+    if (isMegaUrl(trimmed)) {
+      lookupStatusEl.className = 'field-hint ok';
+      lookupStatusEl.textContent = 'Link do MEGA detectado. Informe o título (a letra será buscada automaticamente se deixada em branco).';
+      return;
+    }
+
     lookupStatusEl.className = 'field-hint';
     lookupStatusEl.textContent = 'Consultando título no YouTube...';
 
@@ -3220,7 +3246,272 @@
       }
     } catch (_) {
       lookupStatusEl.className = 'field-hint';
-      lookupStatusEl.textContent = 'Link não reconhecido pelo YouTube oEmbed. Preencha título e letra manualmente.';
+      lookupStatusEl.textContent = 'Link não reconhecido pelo YouTube oEmbed. Preencha título e letra manualmente (ou deixe vazio para busca automática).';
+    }
+  }
+
+  async function dispatchConverterWorkflow(parsedRepo, inputs) {
+    const endpoint = `https://api.github.com/repos/${parsedRepo.full}/actions/workflows/${WORKFLOW_FILE}/dispatches`;
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${config.githubToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        ref: 'main',
+        inputs,
+      }),
+    });
+
+    if (!response.ok) {
+      const errBody = await response.text();
+      throw new Error(`HTTP ${response.status}: ${errBody}`);
+    }
+  }
+
+  function setBatchImportStatus(badgeText, badgeState, message, actionsUrl = '') {
+    if (!batchImportStatusBox || !batchImportBadge || !batchImportText) return;
+    batchImportStatusBox.hidden = false;
+    batchImportBadge.textContent = badgeText;
+    batchImportBadge.className = 'workflow-badge';
+    if (badgeState) {
+      batchImportBadge.classList.add(badgeState);
+    }
+    batchImportText.textContent = message;
+
+    if (batchImportLink) {
+      if (actionsUrl) {
+        batchImportLink.href = actionsUrl;
+        batchImportLink.hidden = false;
+      } else {
+        batchImportLink.hidden = true;
+      }
+    }
+  }
+
+  function parseHybridBatchTxt(rawText) {
+    const normalized = String(rawText || '')
+      .replace(/^\uFEFF/, '')
+      .replace(/\r\n/g, '\n')
+      .replace(/\r/g, '\n');
+
+    const rawBlocks = normalized.split(/\n[ \t]*\n+/);
+    const songs = [];
+    const errors = [];
+    let completeCount = 0;
+    let megaFolderCount = 0;
+
+    rawBlocks.forEach((rawBlock, idx) => {
+      const lines = rawBlock
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0 && !line.startsWith('#') && !line.startsWith('//'));
+
+      if (lines.length === 0) return;
+
+      const blockNum = idx + 1;
+
+      if (lines.length === 6) {
+        const [titulo, urlPlayback, urlTenor1, urlTenor2, urlBaritono, urlBaixo] = lines;
+        const urls = [urlPlayback, urlTenor1, urlTenor2, urlBaritono, urlBaixo];
+        if (!titulo || urls.some((u) => !isValidHttpUrl(u))) {
+          errors.push(`Bloco ${blockNum} ("${titulo || 'sem título'}"): bloco de 6 linhas exige Título + 5 URLs válidas.`);
+          return;
+        }
+        songs.push({
+          format: 'complete',
+          titulo,
+          url_playback: urlPlayback,
+          url_tenor1: urlTenor1,
+          url_tenor2: urlTenor2,
+          url_baritono: urlBaritono,
+          url_baixo: urlBaixo,
+          mega_kit_folder_url: '',
+        });
+        completeCount += 1;
+        return;
+      }
+
+      if (lines.length === 3) {
+        const [titulo, urlPlayback, megaFolderUrl] = lines;
+        if (!titulo || !isValidHttpUrl(urlPlayback) || !isMegaUrl(megaFolderUrl)) {
+          errors.push(`Bloco ${blockNum} ("${titulo || 'sem título'}"): bloco de 3 linhas exige Título + URL do Playback + URL da pasta MEGA (mega.nz).`);
+          return;
+        }
+        songs.push({
+          format: 'mega_folder',
+          titulo,
+          url_playback: urlPlayback,
+          url_tenor1: '',
+          url_tenor2: '',
+          url_baritono: '',
+          url_baixo: '',
+          mega_kit_folder_url: megaFolderUrl,
+        });
+        megaFolderCount += 1;
+        return;
+      }
+
+      if (lines.length === 2) {
+        const [titulo, megaFolderUrl] = lines;
+        if (!titulo || !isMegaUrl(megaFolderUrl)) {
+          errors.push(`Bloco ${blockNum} ("${titulo || 'sem título'}"): bloco de 2 linhas exige Título + URL da pasta MEGA (mega.nz).`);
+          return;
+        }
+        songs.push({
+          format: 'mega_folder_full',
+          titulo,
+          url_playback: '',
+          url_tenor1: '',
+          url_tenor2: '',
+          url_baritono: '',
+          url_baixo: '',
+          mega_kit_folder_url: megaFolderUrl,
+        });
+        megaFolderCount += 1;
+        return;
+      }
+
+      errors.push(`Bloco ${blockNum} ("${lines[0]}"): ${lines.length} linha(s) — esperado 2 linhas (Pasta MEGA completa), 3 linhas (Playback + Pasta MEGA) ou 6 linhas (Completo).`);
+    });
+
+    return {
+      songs,
+      errors,
+      completeCount,
+      megaFolderCount,
+    };
+  }
+
+  function delayMs(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function handleBatchTxtFileSelected(event) {
+    const file = event.target && event.target.files ? event.target.files[0] : null;
+    if (inputImportTxt) {
+      inputImportTxt.value = '';
+    }
+    if (!file || isBatchImporting) return;
+
+    const parsedRepo = parseRepo(config.githubRepo);
+    if (!config.githubToken || !parsedRepo) {
+      setBatchImportStatus(
+        'Configuração pendente',
+        'error',
+        'Informe seu GitHub Token e Repositório em ⚙️ Config antes de importar.'
+      );
+      switchTab('config');
+      return;
+    }
+
+    let rawText = '';
+    try {
+      rawText = await file.text();
+    } catch (err) {
+      setBatchImportStatus('Erro', 'error', `Não foi possível ler o arquivo (${err.message}).`);
+      return;
+    }
+
+    const { songs, errors, completeCount, megaFolderCount } = parseHybridBatchTxt(rawText);
+
+    if (songs.length === 0) {
+      const firstErr = errors.length > 0 ? ` Detalhe: ${errors[0]}` : '';
+      setBatchImportStatus(
+        'Arquivo inválido',
+        'error',
+        `Nenhuma música válida encontrada em "${file.name}". Use blocos de 2 linhas (Título + Pasta MEGA com os 5 áudios), 3 linhas (Título + Playback + Pasta MEGA) ou 6 linhas (Título + Playback + 4 vozes).${firstErr}`
+      );
+      return;
+    }
+
+    const formatLabel = (fmt) => {
+      if (fmt === 'mega_folder_full') return 'Pasta MEGA (5 faixas)';
+      if (fmt === 'mega_folder') return 'Playback + Pasta MEGA';
+      return '6 links';
+    };
+
+    const previewTitles = songs
+      .slice(0, 8)
+      .map((s, i) => `${i + 1}. ${s.titulo} (${formatLabel(s.format)})`)
+      .join('\n');
+    const extraTitlesMsg = songs.length > 8 ? `\n... e mais ${songs.length - 8} música(s).` : '';
+    const skippedMsg = errors.length > 0
+      ? `\n\n⚠️ ${errors.length} bloco(s) ignorado(s):\n${errors.slice(0, 3).join('\n')}`
+      : '';
+
+    const summaryLine = `${songs.length} ${songs.length === 1 ? 'música pronta' : 'músicas prontas'} para importar (${completeCount} ${completeCount === 1 ? 'completa' : 'completas'} + ${megaFolderCount} via pasta MEGA). Iniciar envio e busca automática de letras?`;
+    const confirmed = window.confirm(`${summaryLine}\n\n${previewTitles}${extraTitlesMsg}${skippedMsg}`);
+    if (!confirmed) {
+      setBatchImportStatus('Cancelado', '', `Importação de "${file.name}" cancelada pelo usuário.`);
+      return;
+    }
+
+    const actionsUrl = `https://github.com/${parsedRepo.full}/actions/workflows/${WORKFLOW_FILE}`;
+    isBatchImporting = true;
+    if (btnImportTxt) btnImportTxt.disabled = true;
+
+    let sentCount = 0;
+    const failedSongs = [];
+
+    try {
+      for (let i = 0; i < songs.length; i += 1) {
+        const song = songs[i];
+        setBatchImportStatus(
+          `Enviando ${i + 1}/${songs.length}`,
+          '',
+          `Disparando "${song.titulo}" (${song.format === 'complete' ? 'Links individuais' : formatLabel(song.format)})...`,
+          actionsUrl
+        );
+
+        try {
+          await dispatchConverterWorkflow(parsedRepo, {
+            titulo: song.titulo,
+            letra: '',
+            url_playback: song.url_playback,
+            url_tenor1: song.url_tenor1,
+            url_tenor2: song.url_tenor2,
+            url_baritono: song.url_baritono,
+            url_baixo: song.url_baixo,
+            mega_kit_folder_url: song.mega_kit_folder_url,
+          });
+          sentCount += 1;
+        } catch (err) {
+          console.error(`Erro ao disparar "${song.titulo}":`, err);
+          failedSongs.push(`${song.titulo} (${err.message})`);
+        }
+
+        if (i < songs.length - 1) {
+          setBatchImportStatus(
+            `Aguardando (${i + 1}/${songs.length})`,
+            '',
+            `"${song.titulo}" enviada. Aguardando 3s antes da próxima música...`,
+            actionsUrl
+          );
+          await delayMs(3000);
+        }
+      }
+
+      if (failedSongs.length === 0) {
+        setBatchImportStatus(
+          'Lote enviado',
+          'success',
+          `${sentCount}/${songs.length} músicas enviadas ao GitHub Actions com busca automática de letras! Acompanhe a conversão em Actions e clique em 🔄 Atualizar ao terminar.`,
+          actionsUrl
+        );
+      } else {
+        setBatchImportStatus(
+          'Parcial',
+          'error',
+          `${sentCount}/${songs.length} enviadas; ${failedSongs.length} falharam: ${failedSongs.slice(0, 2).join('; ')}`,
+          actionsUrl
+        );
+      }
+    } finally {
+      isBatchImporting = false;
+      if (btnImportTxt) btnImportTxt.disabled = false;
     }
   }
 
@@ -3316,6 +3607,7 @@
             cancelEditingSong();
           } else {
             formCadastrar.reset();
+            syncManualFormRequiredFields();
             lastLookedUpUrl = '';
             lookupStatusEl.className = 'field-hint';
             lookupStatusEl.textContent = 'Cole o link do playback para buscar título e letra automaticamente.';
@@ -3338,12 +3630,14 @@
     workflowPollTimer = setInterval(pollOnce, WORKFLOW_POLL_MS);
   }
 
-  function setUrlInputsRequired(isRequired) {
-    inputUrlPlayback.required = isRequired;
-    inputUrlTenor1.required = isRequired;
-    inputUrlTenor2.required = isRequired;
-    inputUrlBaritono.required = isRequired;
-    inputUrlBaixo.required = isRequired;
+  function syncManualFormRequiredFields() {
+    const hasMegaFolder = Boolean(inputMegaKitFolder && inputMegaKitFolder.value.trim());
+    const requireIndividualLinks = !editingSongId && !hasMegaFolder;
+    inputUrlPlayback.required = requireIndividualLinks;
+    inputUrlTenor1.required = requireIndividualLinks;
+    inputUrlTenor2.required = requireIndividualLinks;
+    inputUrlBaritono.required = requireIndividualLinks;
+    inputUrlBaixo.required = requireIndividualLinks;
   }
 
   function startEditingSong(musica) {
@@ -3355,6 +3649,7 @@
       tenor2: (links.tenor2 || '').trim(),
       baritono: (links.baritono || '').trim(),
       baixo: (links.baixo || '').trim(),
+      megaKitFolder: (links.megaKitFolder || '').trim(),
     };
 
     inputTitulo.value = musica.titulo || '';
@@ -3364,9 +3659,12 @@
     inputUrlTenor2.value = editingOriginalLinks.tenor2;
     inputUrlBaritono.value = editingOriginalLinks.baritono;
     inputUrlBaixo.value = editingOriginalLinks.baixo;
+    if (inputMegaKitFolder) {
+      inputMegaKitFolder.value = editingOriginalLinks.megaKitFolder;
+    }
     lastLookedUpUrl = editingOriginalLinks.playback;
 
-    setUrlInputsRequired(false);
+    syncManualFormRequiredFields();
     inputForceReconvert.checked = false;
     forceReconvertRow.hidden = false;
     editModeText.textContent = `✏️ Editando: ${musica.titulo || musica.id}`;
@@ -3383,8 +3681,8 @@
     editingSongId = null;
     editingOriginalLinks = null;
     lastLookedUpUrl = '';
-    setUrlInputsRequired(true);
     formCadastrar.reset();
+    syncManualFormRequiredFields();
     inputForceReconvert.checked = false;
     forceReconvertRow.hidden = true;
     editModeBanner.hidden = true;
@@ -3418,7 +3716,21 @@
       tenor2: inputUrlTenor2.value.trim(),
       baritono: inputUrlBaritono.value.trim(),
       baixo: inputUrlBaixo.value.trim(),
+      megaKitFolder: inputMegaKitFolder ? inputMegaKitFolder.value.trim() : '',
     };
+
+    if (currentLinks.megaKitFolder && !isMegaUrl(currentLinks.megaKitFolder)) {
+      setWorkflowStatus(
+        'Link inválido',
+        'error',
+        'Informe uma URL válida da pasta do MEGA (contendo mega.nz).'
+      );
+      return;
+    }
+
+    const hasAllFiveLinks = ['playback', 'tenor1', 'tenor2', 'baritono', 'baixo'].every(
+      (key) => Boolean(currentLinks[key])
+    );
 
     if (editingSongId) {
       const orig = editingOriginalLinks || {
@@ -3427,8 +3739,9 @@
         tenor2: '',
         baritono: '',
         baixo: '',
+        megaKitFolder: '',
       };
-      const linksChanged = ['playback', 'tenor1', 'tenor2', 'baritono', 'baixo'].some(
+      const linksChanged = ['playback', 'tenor1', 'tenor2', 'baritono', 'baixo', 'megaKitFolder'].some(
         (key) => currentLinks[key] !== orig[key] && currentLinks[key] !== ''
       );
       const forceReconvert = inputForceReconvert.checked;
@@ -3481,14 +3794,21 @@
         return;
       }
 
-      if (Object.values(currentLinks).some((val) => !val)) {
+      if (!currentLinks.megaKitFolder && !hasAllFiveLinks) {
         setWorkflowStatus(
           'Links incompletos',
           'error',
-          'Para reconverter os áudios, preencha os 5 links (Playback e as 4 vozes).'
+          'Para reconverter os áudios, informe a Pasta do Kit no MEGA ou preencha os 5 links (Playback e as 4 vozes).'
         );
         return;
       }
+    } else if (!currentLinks.megaKitFolder && !hasAllFiveLinks) {
+      setWorkflowStatus(
+        'Links incompletos',
+        'error',
+        'Informe a Pasta do Kit no MEGA ou preencha os 5 links (Playback e as 4 vozes).'
+      );
+      return;
     }
 
     const inputs = {
@@ -3499,6 +3819,7 @@
       url_tenor2: currentLinks.tenor2,
       url_baritono: currentLinks.baritono,
       url_baixo: currentLinks.baixo,
+      mega_kit_folder_url: currentLinks.megaKitFolder,
     };
     if (editingSongId) {
       inputs.musicaId = editingSongId;
@@ -3517,24 +3838,7 @@
     );
 
     try {
-      const endpoint = `https://api.github.com/repos/${parsedRepo.full}/actions/workflows/${WORKFLOW_FILE}/dispatches`;
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          Accept: 'application/vnd.github+json',
-          Authorization: `Bearer ${config.githubToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          ref: 'main',
-          inputs,
-        }),
-      });
-
-      if (!response.ok) {
-        const errBody = await response.text();
-        throw new Error(`HTTP ${response.status}: ${errBody}`);
-      }
+      await dispatchConverterWorkflow(parsedRepo, inputs);
 
       setWorkflowStatus(
         'Disparado',
@@ -3918,9 +4222,14 @@
     try {
       const { nextList } = await mutateRepertorioInGitHub(
         `Atualizar letra: ${selectedSong.titulo || targetSongId}`,
-        (list) => list.map((item) => (
-          item.id === targetSongId ? { ...item, letra: newLyrics } : item
-        ))
+        (list) => {
+          const idx = list.findIndex((item) => item.id === targetSongId);
+          if (idx === -1) {
+            throw new Error('Música não encontrada no repertório remoto.');
+          }
+          list[idx] = { ...list[idx], letra: newLyrics };
+          return list;
+        }
       );
 
       repertorio = nextList;
@@ -4460,6 +4769,18 @@
       }
     });
     alignResizeObserver.observe(waveformTracksEl);
+  }
+
+  if (btnImportTxt && inputImportTxt) {
+    btnImportTxt.addEventListener('click', () => {
+      if (!isBatchImporting) {
+        inputImportTxt.click();
+      }
+    });
+    inputImportTxt.addEventListener('change', handleBatchTxtFileSelected);
+  }
+  if (inputMegaKitFolder) {
+    inputMegaKitFolder.addEventListener('input', syncManualFormRequiredFields);
   }
 
   btnCancelEdit.addEventListener('click', cancelEditingSong);

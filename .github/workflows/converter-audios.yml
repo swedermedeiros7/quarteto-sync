@@ -8,28 +8,39 @@ on:
         required: true
         type: string
       letra:
-        description: "Letra da música"
-        required: true
+        description: "Letra da música (opcional — busca automática se vazio)"
+        required: false
+        default: ""
         type: string
       url_playback:
-        description: "URL do áudio de playback"
-        required: true
+        description: "URL do áudio de playback (MEGA ou YouTube)"
+        required: false
+        default: ""
         type: string
       url_tenor1:
-        description: "URL do áudio do Tenor 1"
-        required: true
+        description: "URL do áudio do Tenor 1 (MEGA ou YouTube)"
+        required: false
+        default: ""
         type: string
       url_tenor2:
-        description: "URL do áudio do Tenor 2"
-        required: true
+        description: "URL do áudio do Tenor 2 (MEGA ou YouTube)"
+        required: false
+        default: ""
         type: string
       url_baritono:
-        description: "URL do áudio do Barítono"
-        required: true
+        description: "URL do áudio do Barítono (MEGA ou YouTube)"
+        required: false
+        default: ""
         type: string
       url_baixo:
-        description: "URL do áudio do Baixo"
-        required: true
+        description: "URL do áudio do Baixo (MEGA ou YouTube)"
+        required: false
+        default: ""
+        type: string
+      mega_kit_folder_url:
+        description: "URL da pasta pública do kit no MEGA (opcional)"
+        required: false
+        default: ""
         type: string
       musicaId:
         description: "ID existente da música (opcional, para reconversão/edição)"
@@ -39,10 +50,6 @@ on:
 
 permissions:
   contents: write
-
-concurrency:
-  group: converter-audios
-  cancel-in-progress: false
 
 jobs:
   converter:
@@ -54,7 +61,14 @@ jobs:
       - name: Instalar dependências
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg jq
+          sudo apt-get install -y ffmpeg jq wget ca-certificates
+          if wget -q https://mega.nz/linux/repo/xUbuntu_24.04/amd64/megacmd-xUbuntu_24.04_amd64.deb -O /tmp/megacmd.deb; then
+            sudo apt-get update
+            sudo apt-get install -y /tmp/megacmd.deb || sudo apt-get install -y megatools
+            rm -f /tmp/megacmd.deb
+          else
+            sudo apt-get install -y megatools
+          fi
           curl -fsSL https://deno.land/install.sh | sh
           echo "$HOME/.deno/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
@@ -63,6 +77,13 @@ jobs:
             sudo curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp
             sudo chmod a+rx /usr/local/bin/yt-dlp
           }
+          if command -v mega-get >/dev/null 2>&1; then
+            echo "MEGAcmd disponível: $(mega-get --version 2>/dev/null || echo 'ok')"
+          elif command -v megadl >/dev/null 2>&1 || command -v megatools >/dev/null 2>&1; then
+            echo "megatools disponível como fallback"
+          else
+            echo "Aviso: nem mega-get nem megatools encontrados" >&2
+          fi
           yt-dlp --version
           "$HOME/.deno/bin/deno" --version
           ffmpeg -version | head -n 1
@@ -74,7 +95,7 @@ jobs:
           if [ -n "$INPUT_MUSICA_ID" ]; then
             echo "MUSICA_ID=$INPUT_MUSICA_ID" >> "$GITHUB_ENV"
           else
-            echo "MUSICA_ID=musica_$(date +%s)" >> "$GITHUB_ENV"
+            echo "MUSICA_ID=musica_$(date +%s)_${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
           fi
 
       - name: Baixar e converter áudios
@@ -85,43 +106,101 @@ jobs:
           URL_TENOR2: ${{ inputs.url_tenor2 }}
           URL_BARITONO: ${{ inputs.url_baritono }}
           URL_BAIXO: ${{ inputs.url_baixo }}
+          MEGA_KIT_FOLDER_URL: ${{ inputs.mega_kit_folder_url }}
         run: |
-          mkdir -p docs/audios
+          mkdir -p docs/audios "/tmp/out_audios_${MUSICA_ID}"
+          TMP_KIT_DIR="/tmp/mega_kit_${MUSICA_ID}"
 
-          if [ -z "$COOKIES_CONTENT" ]; then
-            echo "Erro: secret YOUTUBE_COOKIES não está configurado ou está vazio." >&2
-            exit 1
+          if [ -n "$COOKIES_CONTENT" ]; then
+            printf '%s\n' "$COOKIES_CONTENT" > /tmp/cookies.txt
+            chmod 600 /tmp/cookies.txt
           fi
 
-          printf '%s\n' "$COOKIES_CONTENT" > /tmp/cookies.txt
-          chmod 600 /tmp/cookies.txt
-          trap 'rm -f /tmp/cookies.txt' EXIT
+          cleanup() {
+            rm -rf /tmp/cookies.txt "$TMP_KIT_DIR" /tmp/mega_kit_map.json "/tmp/${MUSICA_ID}_"*
+          }
+          trap cleanup EXIT
+
+          baixar_do_mega() {
+            local url="$1"
+            local dest_dir="$2"
+            rm -rf "$dest_dir"
+            mkdir -p "$dest_dir"
+
+            if command -v mega-get >/dev/null 2>&1; then
+              mega-get "$url" "$dest_dir"
+            elif command -v megadl >/dev/null 2>&1; then
+              megadl --path "$dest_dir" "$url"
+            elif command -v megatools >/dev/null 2>&1; then
+              megatools dl --path "$dest_dir" "$url"
+            else
+              echo "Erro: nenhum cliente MEGA (mega-get/megatools) instalado." >&2
+              exit 1
+            fi
+          }
+
+          converter_para_webm() {
+            local src="$1"
+            local destino="$2"
+            rm -f "$destino"
+            ffmpeg -y -i "$src" -vn -ac 1 -c:a libopus -b:a 48k "$destino"
+            if [ ! -s "$destino" ]; then
+              echo "Erro: arquivo ${destino} não foi gerado ou ficou vazio." >&2
+              exit 1
+            fi
+          }
 
           baixar_audio() {
             local voz="$1"
             local url="$2"
             local destino="docs/audios/${MUSICA_ID}_${voz}.webm"
 
-            rm -f "$destino" "docs/audios/${MUSICA_ID}_${voz}.mp3" /tmp/${MUSICA_ID}_${voz}.*
-            yt-dlp --no-playlist \
-              --force-overwrites \
-              --cookies /tmp/cookies.txt \
-              -f "bestaudio[ext=webm]/bestaudio" \
-              -o "/tmp/${MUSICA_ID}_${voz}.%(ext)s" \
-              "$url"
-
-            local src
-            src=$(ls -1 /tmp/${MUSICA_ID}_${voz}.* 2>/dev/null | head -n 1 || true)
-            if [ -z "$src" ] || [ ! -s "$src" ]; then
-              echo "Erro: download de ${voz} falhou ou gerou arquivo vazio." >&2
+            if [ -z "$url" ]; then
+              echo "Erro: URL para ${voz} está vazia." >&2
               exit 1
             fi
 
-            if [ "${src##*.}" = "webm" ]; then
-              mv "$src" "$destino"
+            rm -rf "$destino" "docs/audios/${MUSICA_ID}_${voz}.mp3" "/tmp/${MUSICA_ID}_${voz}."* "/tmp/${MUSICA_ID}_${voz}_mega"
+
+            if [[ "$url" == *mega.nz* ]]; then
+              local mega_dir="/tmp/${MUSICA_ID}_${voz}_mega"
+              baixar_do_mega "$url" "$mega_dir"
+
+              local src
+              src=$(find "$mega_dir" -type f -size +0c | head -n 1 || true)
+              if [ -z "$src" ] || [ ! -s "$src" ]; then
+                echo "Erro: download MEGA de ${voz} falhou ou gerou arquivo vazio." >&2
+                exit 1
+              fi
+
+              converter_para_webm "$src" "$destino"
+              rm -rf "$mega_dir"
             else
-              ffmpeg -y -i "$src" -vn -ac 1 -c:a libopus -b:a 48k "$destino"
-              rm -f "$src"
+              local yt_args=(
+                --no-playlist
+                --force-overwrites
+                -f "bestaudio[ext=webm]/bestaudio"
+                -o "/tmp/${MUSICA_ID}_${voz}.%(ext)s"
+              )
+              if [ -s /tmp/cookies.txt ]; then
+                yt_args+=(--cookies /tmp/cookies.txt)
+              fi
+
+              yt-dlp "${yt_args[@]}" "$url"
+
+              local src
+              src=$(ls -1 /tmp/${MUSICA_ID}_${voz}.* 2>/dev/null | head -n 1 || true)
+              if [ -z "$src" ] || [ ! -s "$src" ]; then
+                echo "Erro: download de ${voz} falhou ou gerou arquivo vazio." >&2
+                exit 1
+              fi
+
+              if [ "${src##*.}" = "webm" ]; then
+                mv "$src" "$destino"
+              else
+                converter_para_webm "$src" "$destino"
+                rm -f "$src"
+              fi
             fi
 
             if [ ! -s "$destino" ]; then
@@ -130,27 +209,271 @@ jobs:
             fi
           }
 
-          baixar_audio "playback" "$URL_PLAYBACK"
-          sleep 2
-          baixar_audio "tenor1" "$URL_TENOR1"
-          sleep 2
-          baixar_audio "tenor2" "$URL_TENOR2"
-          sleep 2
-          baixar_audio "baritono" "$URL_BARITONO"
-          sleep 2
-          baixar_audio "baixo" "$URL_BAIXO"
+          if [ -n "$MEGA_KIT_FOLDER_URL" ]; then
+            echo "Baixando pasta de kit no MEGA: $MEGA_KIT_FOLDER_URL"
+            export TMP_KIT_DIR
+            baixar_do_mega "$MEGA_KIT_FOLDER_URL" "$TMP_KIT_DIR"
 
-      - name: Atualizar docs/repertorio.json
+            python3 - <<'PYEOF'
+          import json
+          import os
+          import re
+          import unicodedata
+          from pathlib import Path
+
+          kit_dir = Path(os.environ.get("TMP_KIT_DIR") or f"/tmp/mega_kit_{os.environ['MUSICA_ID']}")
+          url_playback = (os.environ.get("URL_PLAYBACK") or "").strip()
+          audio_exts = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".webm", ".wma"}
+
+          def norm_stem(stem: str) -> str:
+              nfkd = unicodedata.normalize("NFD", stem)
+              sem_acentos = "".join(ch for ch in nfkd if unicodedata.category(ch) != "Mn")
+              lower = sem_acentos.lower().replace("º", "o").replace("°", "o").replace("ª", "a")
+              cleaned = re.sub(r"[\s_\-.]+", " ", lower).strip()
+              return cleaned
+
+          arquivos = sorted(
+              [p for p in kit_dir.rglob("*") if p.is_file() and p.suffix.lower() in audio_exts and p.stat().st_size > 0],
+              key=lambda p: p.name.lower(),
+          )
+
+          print(f"Arquivos de áudio encontrados na pasta MEGA ({len(arquivos)}):")
+          for p in arquivos:
+              print(f"  - {p.relative_to(kit_dir)} -> stem='{norm_stem(p.stem)}'")
+
+          patterns = [
+              ("tenor2", [r"(?:^|[^0-9])2o?\s*tenor", r"tenor\s*2(?:\b|$)", r"\btenor\s*ii\b", r"segundo\s*tenor", r"\b2o?\s*t\b", r"\b2t\b", r"\bt2\b"]),
+              ("tenor1", [r"(?:^|[^0-9])1o?\s*tenor", r"tenor\s*1(?:\b|$)", r"\btenor\s*i\b", r"primeiro\s*tenor", r"\b1o?\s*t\b", r"\b1t\b", r"\bt1\b"]),
+              ("baritono", [r"baritono", r"\bbarit\b", r"\bbar\b", r"(?:^|[^0-9])3o?\s*voz\b"]),
+              ("baixo", [r"baixo", r"\bbass\b", r"\bbx\b", r"(?:^|[^0-9])4o?\s*voz\b"]),
+          ]
+          if not url_playback:
+              patterns.append(("playback", [r"playback", r"play\s*back", r"pb(?:\s|$|\d)", r"\bpb\b", r"instrumental", r"acompanhamento", r"karaoke", r"\bbase\b"]))
+
+          mapped = {}
+          used = set()
+          for voz, regexes in patterns:
+              for p in arquivos:
+                  if p in used:
+                      continue
+                  stem_n = norm_stem(p.stem)
+                  if any(re.search(rx, stem_n) for rx in regexes):
+                      mapped[voz] = str(p)
+                      used.add(p)
+                      break
+
+          print("Mapeamento detectado:", json.dumps(mapped, ensure_ascii=False))
+          Path("/tmp/mega_kit_map.json").write_text(json.dumps(mapped, ensure_ascii=False), encoding="utf-8")
+          PYEOF
+
+            mapfile -t KIT_ENTRIES < <(python3 -c '
+          import json
+          data = json.load(open("/tmp/mega_kit_map.json", encoding="utf-8"))
+          for k, v in data.items():
+              print(f"{k}\t{v}")
+          ')
+
+            for entry in "${KIT_ENTRIES[@]}"; do
+              voz="${entry%%$'\t'*}"
+              arquivo="${entry#*$'\t'}"
+              echo "Convertendo ${voz} da pasta MEGA: ${arquivo}"
+              converter_para_webm "$arquivo" "docs/audios/${MUSICA_ID}_${voz}.webm"
+            done
+
+            if [ -n "$URL_PLAYBACK" ]; then
+              baixar_audio "playback" "$URL_PLAYBACK"
+            fi
+
+            declare -A EXTRA_URLS=(
+              [tenor1]="$URL_TENOR1"
+              [tenor2]="$URL_TENOR2"
+              [baritono]="$URL_BARITONO"
+              [baixo]="$URL_BAIXO"
+            )
+            for voz in tenor1 tenor2 baritono baixo; do
+              destino="docs/audios/${MUSICA_ID}_${voz}.webm"
+              if [ ! -s "$destino" ] && [ -n "${EXTRA_URLS[$voz]}" ]; then
+                baixar_audio "$voz" "${EXTRA_URLS[$voz]}"
+              fi
+            done
+
+            faltando=()
+            for voz in playback tenor1 tenor2 baritono baixo; do
+              if [ ! -s "docs/audios/${MUSICA_ID}_${voz}.webm" ]; then
+                faltando+=("$voz")
+              fi
+            done
+            if [ "${#faltando[@]}" -gt 0 ]; then
+              echo "Erro: não foi possível obter as faixas: ${faltando[*]}. Arquivos baixados da pasta MEGA:" >&2
+              find "$TMP_KIT_DIR" -type f >&2 || true
+              exit 1
+            fi
+          else
+            baixar_audio "playback" "$URL_PLAYBACK"
+            [[ "$URL_PLAYBACK" != *mega.nz* ]] && sleep 2 || true
+            baixar_audio "tenor1" "$URL_TENOR1"
+            [[ "$URL_TENOR1" != *mega.nz* ]] && sleep 2 || true
+            baixar_audio "tenor2" "$URL_TENOR2"
+            [[ "$URL_TENOR2" != *mega.nz* ]] && sleep 2 || true
+            baixar_audio "baritono" "$URL_BARITONO"
+            [[ "$URL_BARITONO" != *mega.nz* ]] && sleep 2 || true
+            baixar_audio "baixo" "$URL_BAIXO"
+          fi
+
+          cp "docs/audios/${MUSICA_ID}_"*.webm "/tmp/out_audios_${MUSICA_ID}/"
+
+      - name: Buscar letra automaticamente
         env:
           TITULO: ${{ inputs.titulo }}
           LETRA: ${{ inputs.letra }}
+          URL_PLAYBACK: ${{ inputs.url_playback }}
+        run: |
+          python3 - <<'PYEOF'
+          import json
+          import os
+          import re
+          import urllib.parse
+          import urllib.request
+          from pathlib import Path
+
+          titulo = (os.environ.get("TITULO") or "").strip()
+          letra_manual = (os.environ.get("LETRA") or "").strip()
+          url_playback = (os.environ.get("URL_PLAYBACK") or "").strip()
+          out_path = Path("/tmp/letra_resolvida.txt")
+
+          if letra_manual:
+              print("Letra informada manualmente; pulando busca automática.")
+              out_path.write_text(letra_manual, encoding="utf-8")
+              raise SystemExit(0)
+
+          def clean_title(raw: str) -> str:
+              cleaned = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", raw)
+              cleaned = re.sub(
+                  r"\b(playback|karaoke|instrumental|oficial|official|video|audio|hd|4k|lyrics|letra|partitura|kit|ensaio|tenor|baritono|barítono|baixo)\b",
+                  " ",
+                  cleaned,
+                  flags=re.IGNORECASE,
+              )
+              cleaned = re.sub(r"\s+", " ", cleaned).strip(" -–|_")
+              return cleaned
+
+          def sanitize_lrc(raw_lyrics: str) -> str:
+              lines = []
+              for line in raw_lyrics.splitlines():
+                  if re.match(r"^\s*\[(?:ar|ti|al|au|length|by|offset|re|ve):.*\]\s*$", line, flags=re.IGNORECASE):
+                      continue
+                  lines.append(line.rstrip())
+              return "\n".join(lines).strip()
+
+          def has_useful_lyrics(text: str) -> bool:
+              stripped = re.sub(r"\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]", "", text or "")
+              return len(stripped.strip()) >= 20
+
+          def fetch_json(url: str, timeout: int = 8):
+              req = urllib.request.Request(
+                  url,
+                  headers={"User-Agent": "QuartetoSync/1.0 (+https://github.com)"},
+              )
+              with urllib.request.urlopen(req, timeout=timeout) as resp:
+                  if resp.status != 200:
+                      return None
+                  return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+          def search_lrclib(query: str) -> str:
+              if not query:
+                  return ""
+              try:
+                  url = f"https://lrclib.net/api/search?q={urllib.parse.quote(query)}"
+                  data = fetch_json(url, timeout=8)
+                  if not isinstance(data, list):
+                      return ""
+                  for item in data:
+                      synced = sanitize_lrc(item.get("syncedLyrics") or "")
+                      if has_useful_lyrics(synced):
+                          return synced
+                      plain = (item.get("plainLyrics") or "").strip()
+                      if has_useful_lyrics(plain):
+                          return plain
+              except Exception as exc:
+                  print(f"Aviso LRCLIB ({query}): {exc}")
+              return ""
+
+          def search_lyrics_ovh(artist: str, song: str) -> str:
+              if not artist or not song:
+                  return ""
+              try:
+                  url = f"https://api.lyrics.ovh/v1/{urllib.parse.quote(artist)}/{urllib.parse.quote(song)}"
+                  data = fetch_json(url, timeout=8)
+                  if isinstance(data, dict):
+                      raw = (data.get("lyrics") or "").strip()
+                      raw = re.sub(r"^Paroles de la chanson[^\n]*\n+", "", raw, flags=re.IGNORECASE).strip()
+                      if has_useful_lyrics(raw):
+                          return raw
+              except Exception as exc:
+                  print(f"Aviso lyrics.ovh ({artist} - {song}): {exc}")
+              return ""
+
+          def resolve_lyrics() -> str:
+              cleaned = clean_title(titulo)
+              queries = []
+              for q in [titulo, cleaned]:
+                  if q and q not in queries:
+                      queries.append(q)
+
+              parts = [p.strip() for p in re.split(r"\s+[-–|]\s+", cleaned or titulo) if p.strip()]
+              for part in parts:
+                  if part not in queries:
+                      queries.append(part)
+
+              for q in queries:
+                  found = search_lrclib(q)
+                  if found:
+                      print(f"Letra encontrada no LRCLIB para '{q}'.")
+                      return found
+
+              if len(parts) >= 2:
+                  for artist, song in [(parts[0], parts[1]), (parts[1], parts[0])]:
+                      found = search_lyrics_ovh(artist, song)
+                      if found:
+                          print(f"Letra encontrada no lyrics.ovh para '{artist} - {song}'.")
+                          return found
+
+              if url_playback and re.search(r"(youtube\.com|youtu\.be)", url_playback, re.IGNORECASE):
+                  try:
+                      oembed_url = f"https://www.youtube.com/oembed?url={urllib.parse.quote(url_playback)}&format=json"
+                      meta = fetch_json(oembed_url, timeout=5)
+                      author = (meta.get("author_name") or "").strip() if isinstance(meta, dict) else ""
+                      if author and (cleaned or titulo):
+                          found = search_lyrics_ovh(author, cleaned or titulo)
+                          if found:
+                              print(f"Letra encontrada no lyrics.ovh via YouTube author '{author}'.")
+                              return found
+                  except Exception as exc:
+                      print(f"Aviso oEmbed YouTube: {exc}")
+
+              print("Nenhuma letra encontrada automaticamente; salvando campo vazio.")
+              return ""
+
+          letra_final = resolve_lyrics()
+          out_path.write_text(letra_final, encoding="utf-8")
+          PYEOF
+
+      - name: Atualizar docs/repertorio.json, commit e push
+        env:
+          TITULO: ${{ inputs.titulo }}
           URL_PLAYBACK: ${{ inputs.url_playback }}
           URL_TENOR1: ${{ inputs.url_tenor1 }}
           URL_TENOR2: ${{ inputs.url_tenor2 }}
           URL_BARITONO: ${{ inputs.url_baritono }}
           URL_BAIXO: ${{ inputs.url_baixo }}
+          MEGA_KIT_FOLDER_URL: ${{ inputs.mega_kit_folder_url }}
+          INPUT_MUSICA_ID: ${{ inputs.musicaId }}
         run: |
-          python3 - <<'EOF'
+          git config user.name "GitHub Actions"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          atualizar_repertorio_json() {
+            python3 - <<'PYEOF'
           import json
           import os
           from pathlib import Path
@@ -159,11 +482,25 @@ jobs:
           with repertorio_path.open("r", encoding="utf-8") as f:
               repertorio = json.load(f)
 
+          letra_path = Path("/tmp/letra_resolvida.txt")
+          letra_resolvida = letra_path.read_text(encoding="utf-8") if letra_path.exists() else ""
+
           musica_id = os.environ["MUSICA_ID"]
+          links = {
+              "playback": os.environ.get("URL_PLAYBACK", ""),
+              "tenor1": os.environ.get("URL_TENOR1", ""),
+              "tenor2": os.environ.get("URL_TENOR2", ""),
+              "baritono": os.environ.get("URL_BARITONO", ""),
+              "baixo": os.environ.get("URL_BAIXO", ""),
+          }
+          mega_kit_folder_url = (os.environ.get("MEGA_KIT_FOLDER_URL") or "").strip()
+          if mega_kit_folder_url:
+              links["megaKitFolder"] = mega_kit_folder_url
+
           novo_item = {
               "id": musica_id,
               "titulo": os.environ["TITULO"],
-              "letra": os.environ["LETRA"],
+              "letra": letra_resolvida,
               "audios": {
                   "playback": f"audios/{musica_id}_playback.webm",
                   "tenor1": f"audios/{musica_id}_tenor1.webm",
@@ -177,13 +514,7 @@ jobs:
                   "baritono": 0,
                   "baixo": 0,
               },
-              "links": {
-                  "playback": os.environ["URL_PLAYBACK"],
-                  "tenor1": os.environ["URL_TENOR1"],
-                  "tenor2": os.environ["URL_TENOR2"],
-                  "baritono": os.environ["URL_BARITONO"],
-                  "baixo": os.environ["URL_BAIXO"],
-              },
+              "links": links,
           }
 
           existente_idx = next(
@@ -201,22 +532,44 @@ jobs:
           with repertorio_path.open("w", encoding="utf-8") as f:
               json.dump(repertorio, f, indent=2, ensure_ascii=False)
               f.write("\n")
-          EOF
+          PYEOF
+          }
 
-      - name: Commit e push
-        env:
-          INPUT_MUSICA_ID: ${{ inputs.musicaId }}
-        run: |
-          git config user.name "GitHub Actions"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add docs/
-          if ! git diff --cached --quiet; then
+          max_tentativas=6
+          for tentativa in $(seq 1 "$max_tentativas"); do
+            git checkout -- docs/repertorio.json 2>/dev/null || true
+            git pull --rebase origin main || {
+              git rebase --abort 2>/dev/null || true
+              sleep $((tentativa + 1))
+              continue
+            }
+
+            mkdir -p docs/audios
+            cp "/tmp/out_audios_${MUSICA_ID}/${MUSICA_ID}_"*.webm docs/audios/
+            atualizar_repertorio_json
+
+            git add "docs/audios/${MUSICA_ID}_"*.webm docs/repertorio.json
+            if git diff --cached --quiet; then
+              echo "Nenhuma alteração para commitar."
+              exit 0
+            fi
+
             if [ -n "$INPUT_MUSICA_ID" ]; then
               git commit -m "chore: atualiza musica"
             else
               git commit -m "chore: adiciona musica"
             fi
-            git push
-          else
-            echo "Nenhuma alteração para commitar."
-          fi
+
+            if git push origin HEAD:main; then
+              echo "Commit e push concluídos na tentativa ${tentativa}."
+              exit 0
+            fi
+
+            echo "Push falhou por concorrência (tentativa ${tentativa}/${max_tentativas}); tentando novamente..."
+            git reset --soft HEAD~1
+            git restore --staged docs/repertorio.json "docs/audios/${MUSICA_ID}_"*.webm 2>/dev/null || git reset HEAD
+            sleep $((tentativa + 1))
+          done
+
+          echo "Erro: falha ao enviar commit após ${max_tentativas} tentativas." >&2
+          exit 1
