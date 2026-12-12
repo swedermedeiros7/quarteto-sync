@@ -1487,9 +1487,44 @@
       case 'SEEK': {
         if (!shouldProcessCommand(msg)) break;
         pendingLateJoin = null;
+        const targetSec = typeof msg.tempo === 'number'
+          ? Math.max(0, msg.tempo)
+          : (typeof msg.tempoAtual === 'number' ? Math.max(0, msg.tempoAtual) : 0);
+        pausedOffset = targetSec;
+
+        if (typeof msg.targetTimestamp === 'number') {
+          if (msg.musicaId) {
+            expectedMusicaId = msg.musicaId;
+          }
+          latestHostPlayback = {
+            isPlaying: true,
+            currentOffset: targetSec,
+            serverTimestamp: msg.targetTimestamp,
+          };
+          if (lobbyLiveBadge) lobbyLiveBadge.hidden = false;
+
+          if (expectedMusicaId && loadedMusicaId !== expectedMusicaId) {
+            stopLocalAudio(false);
+            pendingCountdown = {
+              targetTimestamp: msg.targetTimestamp,
+              startOffset: targetSec,
+              showCountdown: false,
+              musicaId: expectedMusicaId,
+            };
+            setPlaybackStatus('⏳ Baixando e preparando sua guia de voz...', 'loading');
+            if (selectedVoice && loadingMusicaId !== expectedMusicaId) {
+              sendToHost({ acao: 'SOLICITAR_MUSICA' });
+            }
+            break;
+          }
+
+          updateTimeDisplay(targetSec);
+          schedulePlaybackAt(msg.targetTimestamp, targetSec, false);
+          break;
+        }
+
         latestHostPlayback = { isPlaying: false, currentOffset: 0, serverTimestamp: Date.now() };
         if (lobbyLiveBadge) lobbyLiveBadge.hidden = true;
-        pausedOffset = typeof msg.tempoAtual === 'number' ? Math.max(0, msg.tempoAtual) : 0;
         stopLocalAudio(true);
         updateTimeDisplay(pausedOffset);
         setPlaybackStatus(

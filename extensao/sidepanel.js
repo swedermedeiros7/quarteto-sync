@@ -10,6 +10,7 @@
   const WORKFLOW_POLL_MS = 5000;
   const AUDIO_CACHE_NAME = 'quarteto-sync-audio-v1';
   const LOCAL_OFFSETS_STORAGE_KEY = 'quarteto_local_offsets_v1';
+  const AUTO_SAVE_OFFSETS_DELAY_MS = 1200;
   const WAVEFORM_WINDOW_SEC = 45;
   const WAVEFORM_PEAKS_PER_SEC = 200;
   const WAVEFORM_MAX_AUDIO_SEC = 600;
@@ -202,6 +203,10 @@
   let hasUnsavedOffsets = false;
   let offsetSaveSuccess = false;
   let offsetSaveSuccessTimer = null;
+  let autoSaveOffsetsTimer = null;
+  let autoSavePending = false;
+  let pendingAutoSaveAfterCurrent = false;
+  let lastSaveWasAuto = false;
   let lastDragHotSwapAt = 0;
   let isSavingOffsets = false;
   let alignZoom = 1;
@@ -213,6 +218,7 @@
   const voiceBuffers = { tenor1: null, tenor2: null, baritono: null, baixo: null };
   const voicePeaks = { tenor1: null, tenor2: null, baritono: null, baixo: null };
   let activeDrag = null;
+  let activeTimelineScrub = null;
   let previewVoice = null;
   let previewIsPlaying = false;
   let previewPausedAtSec = null;
@@ -1407,6 +1413,7 @@
 
   async function jumpSyncedPlayback(targetOffsetSec) {
     if (!playbackBuffer) return;
+    const wasAlreadyPlaying = isPlaying;
     ensureAudioContext();
     if (audioContext.state === 'suspended') {
       try {
@@ -1428,14 +1435,27 @@
     autoFollowWaveformWindow(offsetSegundos);
     renderAllWaveforms();
 
-    const leadMs = COUNTDOWN_MS;
+    const instantLeadMs = 280;
+    const leadMs = wasAlreadyPlaying ? instantLeadMs : COUNTDOWN_MS;
     const targetTimestamp = Date.now() + leadMs;
-    broadcastCommand({
-      acao: 'JUMP_NOW',
-      targetTimestamp,
-      offsetSegundos,
-      musicaId: selectedSong ? selectedSong.id : null,
-    });
+
+    if (wasAlreadyPlaying) {
+      countdownOverlay.hidden = true;
+      broadcastCommand({
+        acao: 'SEEK',
+        tempo: offsetSegundos,
+        tempoAtual: offsetSegundos,
+        targetTimestamp,
+        musicaId: selectedSong ? selectedSong.id : null,
+      });
+    } else {
+      broadcastCommand({
+        acao: 'JUMP_NOW',
+        targetTimestamp,
+        offsetSegundos,
+        musicaId: selectedSong ? selectedSong.id : null,
+      });
+    }
 
     const nowBeforeSchedule = Date.now();
     const delaySeconds = Math.max(0, (targetTimestamp - nowBeforeSchedule) / 1000);
@@ -1459,8 +1479,12 @@
     };
 
     source.start(startCtxTime, offsetSegundos);
-    setPlaybackStatus(`Contagem regressiva para ${formatTime(offsetSegundos)}...`, 'ready');
-    renderCountdownLoop(targetTimestamp);
+    if (wasAlreadyPlaying) {
+      setPlaybackStatus(`⚡ Saltado instantaneamente para ${formatTime(offsetSegundos)}!`, 'playing');
+    } else {
+      setPlaybackStatus(`Contagem regressiva para ${formatTime(offsetSegundos)}...`, 'ready');
+      renderCountdownLoop(targetTimestamp);
+    }
     updatePlaybackTimerLoop();
   }
 
@@ -1941,6 +1965,48 @@
     }
   }
 
+  function cancelScheduledAutoSaveOffsets() {
+    if (autoSaveOffsetsTimer !== null) {
+      clearTimeout(autoSaveOffsetsTimer);
+      autoSaveOffsetsTimer = null;
+    }
+    autoSavePending = false;
+    pendingAutoSaveAfterCurrent = false;
+  }
+
+  function scheduleAutoSaveOffsetsToGitHub() {
+    if (!selectedSong || !hasUnsavedOffsets) {
+      cancelScheduledAutoSaveOffsets();
+      return;
+    }
+    const parsedRepo = parseRepo(config.githubRepo);
+    if (!config.githubToken || !parsedRepo) {
+      return;
+    }
+
+    const scheduledSongId = selectedSong.id;
+    if (autoSaveOffsetsTimer !== null) {
+      clearTimeout(autoSaveOffsetsTimer);
+    }
+    autoSavePending = true;
+    updateAlignUI();
+
+    autoSaveOffsetsTimer = setTimeout(() => {
+      autoSaveOffsetsTimer = null;
+      autoSavePending = false;
+      if (!selectedSong || selectedSong.id !== scheduledSongId || !hasUnsavedOffsets) {
+        updateAlignUI();
+        return;
+      }
+      if (isSavingOffsets) {
+        pendingAutoSaveAfterCurrent = true;
+        updateAlignUI();
+        return;
+      }
+      saveOffsetsToGitHub({ isAuto: true });
+    }, AUTO_SAVE_OFFSETS_DELAY_MS);
+  }
+
   async function loadLocalOffsetsCache() {
     const readFallback = () => {
       try {
@@ -2086,25 +2152,41 @@
       btn.classList.toggle('active', Number(btn.dataset.zoom) === alignZoom);
     }
 
+    const isSyncingCloud = isSavingOffsets || autoSavePending;
+
     if (btnSaveOffsets) {
       btnSaveOffsets.classList.remove('is-dirty', 'is-saving', 'is-saved');
       btnSaveOffsets.disabled = !hasSong || isSavingOffsets || isLoadingAlignBuffers;
       if (isSavingOffsets) {
         btnSaveOffsets.classList.add('is-saving');
         btnSaveOffsets.textContent = '⏳ Salvando no GitHub...';
+      } else if (autoSavePending && hasSong) {
+        btnSaveOffsets.classList.add('is-saving');
+        btnSaveOffsets.textContent = '⏳ Sincronizando...';
       } else if (hasUnsavedOffsets && hasSong) {
         btnSaveOffsets.classList.add('is-dirty');
         btnSaveOffsets.textContent = '💾 Salvar Alinhamento (Alterado)*';
       } else if (offsetSaveSuccess && hasSong) {
         btnSaveOffsets.classList.add('is-saved');
-        btnSaveOffsets.textContent = '✅ Salvo com Sucesso!';
+        btnSaveOffsets.textContent = lastSaveWasAuto ? '✅ Salvo Automaticamente!' : '✅ Salvo com Sucesso!';
       } else {
         btnSaveOffsets.textContent = '💾 Salvar Alinhamento';
       }
     }
 
     if (offsetsSavedBadgeEl) {
-      offsetsSavedBadgeEl.hidden = !(hasSong && offsetSaveSuccess && !hasUnsavedOffsets && !isSavingOffsets);
+      offsetsSavedBadgeEl.classList.remove('is-syncing', 'is-saved');
+      if (hasSong && isSyncingCloud) {
+        offsetsSavedBadgeEl.hidden = false;
+        offsetsSavedBadgeEl.classList.add('is-syncing');
+        offsetsSavedBadgeEl.textContent = '⏳ Sincronizando ajuste...';
+      } else if (hasSong && offsetSaveSuccess && !hasUnsavedOffsets) {
+        offsetsSavedBadgeEl.hidden = false;
+        offsetsSavedBadgeEl.classList.add('is-saved');
+        offsetsSavedBadgeEl.textContent = lastSaveWasAuto ? '✅ Salvo Automaticamente!' : '✅ Salvo com Sucesso!';
+      } else {
+        offsetsSavedBadgeEl.hidden = true;
+      }
     }
 
     const activeStudioVoice = (previewVoice && VOICES.includes(previewVoice))
@@ -2413,6 +2495,10 @@
     if (opts.sendLive && selectedSong) {
       broadcastVoiceOffsetLive(voz, cleanVal);
     }
+
+    if (opts.persistLocal && opts.markDirty && hasUnsavedOffsets) {
+      scheduleAutoSaveOffsetsToGitHub();
+    }
   }
 
   function nudgeVoiceOffset(voz, deltaSec) {
@@ -2492,6 +2578,9 @@
   }
 
   function getActivePlayheadState() {
+    if (activeTimelineScrub) {
+      return { pos: activeTimelineScrub.targetSec, mode: 'scrub' };
+    }
     if (isPlaying && playbackBuffer) {
       return { pos: getCurrentPlaybackPosition(), mode: 'live' };
     }
@@ -3007,17 +3096,27 @@
       broadcastVoiceOffsetLive(voz, cleanVal);
     }
 
+    if (hasUnsavedOffsets) {
+      scheduleAutoSaveOffsetsToGitHub();
+    }
+
     setAlignFeedback(
-      `Deslocamento ${formatOffsetInputValue(cleanVal)} replicado para todas as 4 vozes! Clique em "Salvar Alinhamento" para gravar na nuvem.`,
+      `Deslocamento ${formatOffsetInputValue(cleanVal)} replicado para todas as 4 vozes! Sincronizando automaticamente...`,
       'ok'
     );
   }
 
   function clearAlignStudioState() {
+    cancelScheduledAutoSaveOffsets();
     stopAlignPreview();
     alignLoadToken += 1;
     isLoadingAlignBuffers = false;
     activeDrag = null;
+    activeTimelineScrub = null;
+    isScrubbing = false;
+    if (waveformTracksEl) {
+      waveformTracksEl.classList.remove('is-timeline-scrubbing');
+    }
     playbackPeaks = null;
     for (const voz of VOICES) {
       voiceBuffers[voz] = null;
@@ -3090,27 +3189,37 @@
     }
   }
 
-  async function saveOffsetsToGitHub() {
-    if (!selectedSong || isSavingOffsets) return;
+  async function saveOffsetsToGitHub({ isAuto = false } = {}) {
+    if (!selectedSong || isSavingOffsets) {
+      if (isSavingOffsets && isAuto) {
+        pendingAutoSaveAfterCurrent = true;
+      }
+      return;
+    }
+
+    cancelScheduledAutoSaveOffsets();
 
     const parsedRepo = parseRepo(config.githubRepo);
     if (!config.githubToken || !parsedRepo) {
-      setAlignFeedback('Configure o Token do GitHub em Configurações antes de salvar.', 'error');
-      switchTab('config');
+      if (!isAuto) {
+        setAlignFeedback('Configure o Token do GitHub em Configurações antes de salvar.', 'error');
+        switchTab('config');
+      }
       return;
     }
 
     const targetId = selectedSong.id;
-    const offsetsToSave = buildOffsetsPayload();
+    const targetTitle = selectedSong.titulo || targetId;
+    const savedSnapshot = normalizeOffsetsMap(buildOffsetsPayload());
     isSavingOffsets = true;
     clearOffsetSaveSuccessState();
     updateAlignUI();
-    setAlignFeedback('⏳ Salvando alinhamento no GitHub...', '');
+    setAlignFeedback('⏳ Sincronizando ajuste na nuvem (GitHub)...', '');
 
     try {
       let updatedIndex = -1;
       const { nextList } = await mutateRepertorioInGitHub(
-        `chore: salva offsets de sincronia para ${selectedSong.titulo || targetId}`,
+        `chore: salva offsets de sincronia para ${targetTitle}`,
         (remoteList) => {
           const idx = remoteList.findIndex((item) => item.id === targetId);
           if (idx === -1) {
@@ -3119,7 +3228,7 @@
           updatedIndex = idx;
           remoteList[idx] = {
             ...remoteList[idx],
-            offsets: offsetsToSave,
+            offsets: savedSnapshot,
           };
           return remoteList;
         }
@@ -3127,53 +3236,82 @@
 
       applyLocalOffsetsCacheToRepertorio(nextList);
       repertorio = nextList;
-      if (selectedSong && selectedSong.id === targetId && updatedIndex !== -1) {
-        selectedSong = {
-          ...nextList[updatedIndex],
-          offsets: normalizeOffsetsMap(offsetsToSave),
-        };
-        repertorio[updatedIndex] = selectedSong;
+      cloudSavedOffsets = savedSnapshot;
+
+      const stillOnSameSong = Boolean(selectedSong && selectedSong.id === targetId);
+      const userEditedDuringUpload = stillOnSameSong && !areOffsetsEqual(currentOffsets, savedSnapshot);
+
+      if (stillOnSameSong && updatedIndex !== -1) {
+        if (userEditedDuringUpload) {
+          selectedSong = {
+            ...nextList[updatedIndex],
+            offsets: buildOffsetsPayload(),
+          };
+          repertorio[updatedIndex] = selectedSong;
+          hasUnsavedOffsets = true;
+          persistLocalOffsetsForSong(targetId, currentOffsets, false);
+          pendingAutoSaveAfterCurrent = true;
+        } else {
+          selectedSong = {
+            ...nextList[updatedIndex],
+            offsets: savedSnapshot,
+          };
+          repertorio[updatedIndex] = selectedSong;
+          currentOffsets = { ...savedSnapshot };
+          hasUnsavedOffsets = false;
+          persistLocalOffsetsForSong(targetId, savedSnapshot, true);
+          lastSaveWasAuto = Boolean(isAuto);
+          offsetSaveSuccess = true;
+          if (offsetSaveSuccessTimer !== null) {
+            clearTimeout(offsetSaveSuccessTimer);
+          }
+          offsetSaveSuccessTimer = setTimeout(() => {
+            offsetSaveSuccessTimer = null;
+            offsetSaveSuccess = false;
+            updateAlignUI();
+          }, 4500);
+          setAlignFeedback(
+            isAuto
+              ? '✅ Alinhamento salvo automaticamente na nuvem e sincronizado!'
+              : '✅ Alinhamento salvo com sucesso na nuvem e sincronizado!',
+            'ok'
+          );
+        }
+      } else {
+        persistLocalOffsetsForSong(targetId, savedSnapshot, true);
       }
 
-      cloudSavedOffsets = normalizeOffsetsMap(offsetsToSave);
-      currentOffsets = { ...cloudSavedOffsets };
-      hasUnsavedOffsets = false;
-      persistLocalOffsetsForSong(targetId, cloudSavedOffsets, true);
-
-      offsetSaveSuccess = true;
-      if (offsetSaveSuccessTimer !== null) {
-        clearTimeout(offsetSaveSuccessTimer);
-      }
-      offsetSaveSuccessTimer = setTimeout(() => {
-        offsetSaveSuccessTimer = null;
-        offsetSaveSuccess = false;
-        updateAlignUI();
-      }, 4500);
-
-      for (const voz of VOICES) {
-        broadcastVoiceOffsetLive(voz, currentOffsets[voz]);
+      if (stillOnSameSong) {
+        for (const voz of VOICES) {
+          broadcastVoiceOffsetLive(voz, currentOffsets[voz]);
+        }
       }
 
       renderSongsList();
       renderAllWaveforms();
-      setAlignFeedback('✅ Alinhamento salvo com sucesso na nuvem e sincronizado!', 'ok');
     } catch (err) {
       console.error('Erro ao salvar offsets no GitHub:', err);
       setAlignFeedback(`Erro ao salvar no GitHub (${err.message}). Seus ajustes continuam salvos localmente.`, 'error');
     } finally {
       isSavingOffsets = false;
       updateAlignUI();
+      if (pendingAutoSaveAfterCurrent && selectedSong && hasUnsavedOffsets) {
+        pendingAutoSaveAfterCurrent = false;
+        scheduleAutoSaveOffsetsToGitHub();
+      }
     }
   }
 
   async function selectSong(musica) {
     const token = ++loadToken;
     tempoAtualSegundos = 0;
+    cancelScheduledAutoSaveOffsets();
     stopAlignPreview();
     stopLocalPlayback(false);
     playbackBuffer = null;
     clearAlignStudioState();
     clearOffsetSaveSuccessState();
+    lastSaveWasAuto = false;
 
     selectedSong = musica;
     const remoteOffsets = normalizeOffsetsMap(musica.offsets);
@@ -4934,7 +5072,7 @@
   }
 
   if (btnSaveOffsets) {
-    btnSaveOffsets.addEventListener('click', saveOffsetsToGitHub);
+    btnSaveOffsets.addEventListener('click', () => saveOffsetsToGitHub({ isAuto: false }));
   }
 
   if (btnPreviewPlay) {
@@ -4959,26 +5097,192 @@
     btnPreviewSoloVoice.addEventListener('click', togglePreviewSoloMode);
   }
 
-  if (wavePlaybackCanvas) {
-    wavePlaybackCanvas.addEventListener('pointerdown', (event) => {
-      if (!selectedSong) return;
-      const rect = wavePlaybackCanvas.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-      const clickedSec = alignViewStartSec + (ratio * getAlignVisibleSec());
-      const maxGuide = getAlignTotalDurationSec();
-      const targetSec = Number(Math.max(0, Math.min(maxGuide, clickedSec)).toFixed(2));
-      alignGuideTimeSec = targetSec;
-      previewPausedAtSec = null;
-      updateAlignUI();
-      renderAllWaveforms();
+  function computeMasterSecFromPointer(canvas, clientX) {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0) return 0;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const clickedSec = alignViewStartSec + (ratio * getAlignVisibleSec());
+    const maxSec = playbackBuffer && Number.isFinite(playbackBuffer.duration)
+      ? playbackBuffer.duration
+      : getAlignTotalDurationSec();
+    return Number(Math.max(0, Math.min(maxSec, clickedSec)).toFixed(2));
+  }
 
-      if (isPlaying && playbackBuffer) {
-        jumpSyncedPlayback(targetSec);
-      } else if (previewIsPlaying && previewVoice) {
-        startAlignPreview(previewVoice, targetSec);
+  function previewTimelineScrubPosition(targetMasterSec) {
+    const maxSec = playbackBuffer && Number.isFinite(playbackBuffer.duration)
+      ? playbackBuffer.duration
+      : getAlignTotalDurationSec();
+    const clamped = Number(Math.max(0, Math.min(maxSec, targetMasterSec)).toFixed(2));
+
+    alignGuideTimeSec = clamped;
+    if (alignGuideTimeEl) {
+      alignGuideTimeEl.textContent = `Guia: ${formatGuideTime(clamped)}`;
+    }
+    if (previewCurrentTimeEl) {
+      previewCurrentTimeEl.textContent = formatGuideTime(clamped);
+    }
+    if (playbackBuffer) {
+      syncScrubberUI(clamped, playbackBuffer.duration);
+    }
+    renderAllWaveforms();
+  }
+
+  function commitTimelineScrubPosition(targetMasterSec) {
+    isScrubbing = false;
+    if (waveformTracksEl) {
+      waveformTracksEl.classList.remove('is-timeline-scrubbing');
+    }
+
+    const maxSec = playbackBuffer && Number.isFinite(playbackBuffer.duration)
+      ? playbackBuffer.duration
+      : getAlignTotalDurationSec();
+    const clamped = Number(Math.max(0, Math.min(maxSec, targetMasterSec)).toFixed(2));
+    const formatted = formatTime(clamped);
+
+    alignGuideTimeSec = clamped;
+    lastCapturedFormatted = formatted;
+    lastCapturedSeconds = Number(clamped.toFixed(1));
+    if (inputMarkerTime) {
+      inputMarkerTime.value = formatted;
+    }
+
+    if (isPlaying && playbackBuffer) {
+      previewPausedAtSec = null;
+      jumpSyncedPlayback(clamped);
+      return;
+    }
+
+    if (previewIsPlaying && previewVoice) {
+      previewPausedAtSec = null;
+      startAlignPreview(previewVoice, clamped);
+      return;
+    }
+
+    tempoAtualSegundos = clamped;
+    previewPausedAtSec = clamped;
+    updateTransportUI();
+    updateAlignUI();
+    renderAllWaveforms();
+    if (playbackBuffer) {
+      broadcastCommand({ acao: 'SEEK', tempoAtual: clamped });
+      setPlaybackStatus(`Posicionado em ${formatted}.`, 'ready');
+    }
+    setAlignFeedback(
+      `Agulha posicionada em ${formatGuideTime(clamped)}. Clique em ▶ LIBERAR AO VIVO ou 🎧 Ouvir Local para tocar daqui.`,
+      ''
+    );
+  }
+
+  function bindTimelineScrubCanvas(canvas, { allowShiftOffsetDrag = false, voz = null } = {}) {
+    if (!canvas) return;
+
+    canvas.addEventListener('pointerdown', (event) => {
+      if (!selectedSong) return;
+      if (document.activeElement && document.activeElement.classList.contains('voice-offset-manual')) {
+        document.activeElement.blur();
+      }
+
+      if (allowShiftOffsetDrag && event.shiftKey && voz && voicePeaks[voz]) {
+        if (!previewIsPlaying && previewVoice !== voz) {
+          previewVoice = voz;
+          updateAlignUI();
+        }
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        lastDragHotSwapAt = 0;
+        activeDrag = {
+          voz,
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startOffset: currentOffsets[voz] || 0,
+          width: rect.width,
+        };
+        canvas.classList.add('is-offset-dragging', 'is-dragging');
+        try {
+          canvas.setPointerCapture(event.pointerId);
+        } catch (_) {}
+        return;
+      }
+
+      if (!playbackBuffer && !playbackPeaks && !(voz && voicePeaks[voz])) return;
+
+      const targetSec = computeMasterSecFromPointer(canvas, event.clientX);
+      isScrubbing = true;
+      activeTimelineScrub = {
+        canvas,
+        pointerId: event.pointerId,
+        targetSec,
+      };
+      canvas.classList.add('is-scrubbing');
+      if (waveformTracksEl) {
+        waveformTracksEl.classList.add('is-timeline-scrubbing');
+      }
+      try {
+        canvas.setPointerCapture(event.pointerId);
+      } catch (_) {}
+
+      previewTimelineScrubPosition(targetSec);
+    });
+
+    canvas.addEventListener('pointermove', (event) => {
+      if (activeDrag && activeDrag.voz === voz && activeDrag.pointerId === event.pointerId) {
+        const deltaX = event.clientX - activeDrag.startX;
+        const pxPerSec = activeDrag.width / getAlignVisibleSec();
+        const nextOffset = activeDrag.startOffset - (deltaX / pxPerSec);
+        const now = performance.now();
+        const shouldHotSwapNow = now - lastDragHotSwapAt >= 60;
+        if (shouldHotSwapNow) {
+          lastDragHotSwapAt = now;
+        }
+        setVoiceOffset(voz, nextOffset, {
+          sendLive: shouldHotSwapNow,
+          hotSwap: shouldHotSwapNow,
+          persistLocal: false,
+          markDirty: true,
+        });
+        return;
+      }
+
+      if (activeTimelineScrub && activeTimelineScrub.canvas === canvas && activeTimelineScrub.pointerId === event.pointerId) {
+        const targetSec = computeMasterSecFromPointer(canvas, event.clientX);
+        activeTimelineScrub.targetSec = targetSec;
+        previewTimelineScrubPosition(targetSec);
       }
     });
+
+    const finishPointerInteraction = (event) => {
+      if (activeDrag && activeDrag.voz === voz && activeDrag.pointerId === event.pointerId) {
+        activeDrag = null;
+        canvas.classList.remove('is-offset-dragging', 'is-dragging');
+        try {
+          canvas.releasePointerCapture(event.pointerId);
+        } catch (_) {}
+        setVoiceOffset(voz, currentOffsets[voz], {
+          sendLive: true,
+          hotSwap: true,
+          persistLocal: true,
+          markDirty: true,
+        });
+        return;
+      }
+
+      if (activeTimelineScrub && activeTimelineScrub.canvas === canvas && activeTimelineScrub.pointerId === event.pointerId) {
+        const finalSec = computeMasterSecFromPointer(canvas, event.clientX);
+        activeTimelineScrub = null;
+        canvas.classList.remove('is-scrubbing');
+        try {
+          canvas.releasePointerCapture(event.pointerId);
+        } catch (_) {}
+        commitTimelineScrubPosition(finalSec);
+      }
+    };
+
+    canvas.addEventListener('pointerup', finishPointerInteraction);
+    canvas.addEventListener('pointercancel', finishPointerInteraction);
+  }
+
+  if (wavePlaybackCanvas) {
+    bindTimelineScrubCanvas(wavePlaybackCanvas);
   }
 
   for (const trackEl of voiceTrackEls) {
@@ -5091,66 +5395,7 @@
     }
 
     if (canvas) {
-      canvas.addEventListener('pointerdown', (event) => {
-        if (!selectedSong || !voicePeaks[voz]) return;
-        if (document.activeElement && document.activeElement.classList.contains('voice-offset-manual')) {
-          document.activeElement.blur();
-        }
-        if (!previewIsPlaying && previewVoice !== voz) {
-          previewVoice = voz;
-          updateAlignUI();
-        }
-        const rect = canvas.getBoundingClientRect();
-        if (rect.width <= 0) return;
-        lastDragHotSwapAt = 0;
-        activeDrag = {
-          voz,
-          pointerId: event.pointerId,
-          startX: event.clientX,
-          startOffset: currentOffsets[voz] || 0,
-          width: rect.width,
-        };
-        canvas.classList.add('is-dragging');
-        try {
-          canvas.setPointerCapture(event.pointerId);
-        } catch (_) {}
-      });
-
-      canvas.addEventListener('pointermove', (event) => {
-        if (!activeDrag || activeDrag.voz !== voz || activeDrag.pointerId !== event.pointerId) return;
-        const deltaX = event.clientX - activeDrag.startX;
-        const pxPerSec = activeDrag.width / getAlignVisibleSec();
-        const nextOffset = activeDrag.startOffset - (deltaX / pxPerSec);
-        const now = performance.now();
-        const shouldHotSwapNow = now - lastDragHotSwapAt >= 60;
-        if (shouldHotSwapNow) {
-          lastDragHotSwapAt = now;
-        }
-        setVoiceOffset(voz, nextOffset, {
-          sendLive: shouldHotSwapNow,
-          hotSwap: shouldHotSwapNow,
-          persistLocal: false,
-          markDirty: true,
-        });
-      });
-
-      const finishDrag = (event) => {
-        if (!activeDrag || activeDrag.voz !== voz || activeDrag.pointerId !== event.pointerId) return;
-        activeDrag = null;
-        canvas.classList.remove('is-dragging');
-        try {
-          canvas.releasePointerCapture(event.pointerId);
-        } catch (_) {}
-        setVoiceOffset(voz, currentOffsets[voz], {
-          sendLive: true,
-          hotSwap: true,
-          persistLocal: true,
-          markDirty: true,
-        });
-      };
-
-      canvas.addEventListener('pointerup', finishDrag);
-      canvas.addEventListener('pointercancel', finishDrag);
+      bindTimelineScrubCanvas(canvas, { allowShiftOffsetDrag: true, voz });
     }
   }
 

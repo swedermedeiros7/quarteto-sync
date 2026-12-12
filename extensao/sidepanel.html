@@ -89,30 +89,31 @@
                 </label>
               </div>
 
-              <div class="scrubber-block">
-                <div class="scrubber-track-wrap">
-                  <div id="scrubber-ticks" class="scrubber-ticks" aria-hidden="true"></div>
-                  <input
-                    type="range"
-                    id="playback-scrubber"
-                    class="playback-scrubber"
-                    min="0"
-                    max="100"
-                    step="0.1"
-                    value="0"
-                    disabled
-                    aria-label="Posição da música"
-                  >
+              <div class="live-scrubber-row">
+                <div class="scrubber-block">
+                  <div class="scrubber-track-wrap">
+                    <div id="scrubber-ticks" class="scrubber-ticks" aria-hidden="true"></div>
+                    <input
+                      type="range"
+                      id="playback-scrubber"
+                      class="playback-scrubber"
+                      min="0"
+                      max="100"
+                      step="0.1"
+                      value="0"
+                      disabled
+                      aria-label="Posição da música"
+                    >
+                  </div>
                 </div>
+                <p id="playback-status" class="playback-status">Selecione uma música no repertório à direita.</p>
               </div>
-
-              <p id="playback-status" class="playback-status">Selecione uma música no repertório à direita.</p>
             </div>
 
             <div class="local-preview-strip">
-              <div class="local-preview-top-row">
+              <div class="local-preview-compact-row">
                 <div class="preview-status-cluster">
-                  <span class="local-strip-tag">Pré-escuta PC</span>
+                  <span class="local-strip-tag">Pré-escuta</span>
                   <span id="preview-active-voice-label" class="preview-voice-pill">🎧 1º Tenor</span>
                   <span id="preview-current-time" class="preview-time-readout" aria-live="off">00:00.0</span>
                 </div>
@@ -122,26 +123,15 @@
                     🎧 Ouvir Local
                   </button>
                   <button type="button" id="btn-preview-pause" class="btn-studio-transport btn-studio-pause" disabled>
-                    ⏸️ Pausar
+                    ⏸️
                   </button>
                   <button type="button" id="btn-preview-restart" class="btn-studio-transport btn-studio-restart" disabled>
-                    ⏮️ Início
+                    ⏮️
                   </button>
                 </div>
 
-                <div class="align-toolbar-right">
-                  <div class="align-zoom-group" role="group" aria-label="Zoom horizontal da forma de onda">
-                    <button type="button" class="align-zoom-btn active" data-zoom="1">1x</button>
-                    <button type="button" class="align-zoom-btn" data-zoom="2">2x</button>
-                    <button type="button" class="align-zoom-btn" data-zoom="4">4x</button>
-                  </div>
-                  <span id="align-guide-time" class="align-guide-badge">Guia: 00:00.0</span>
-                </div>
-              </div>
-
-              <div class="local-preview-mixer-row">
                 <label class="align-snippet-control" for="align-saved-snippet-select">
-                  <span class="align-snippet-label">🔖 Trecho</span>
+                  <span class="align-snippet-label">🔖</span>
                   <select id="align-saved-snippet-select" class="align-snippet-select" disabled>
                     <option value="">Música completa (00:00)</option>
                   </select>
@@ -156,16 +146,25 @@
                 >🎹 Com Playback</button>
 
                 <label id="align-mixer-playback-wrap" class="align-mixer-control" for="align-vol-playback">
-                  <span class="align-mixer-label">🎹 Playback</span>
+                  <span class="align-mixer-label">🎹</span>
                   <input type="range" id="align-vol-playback" min="0" max="1.5" step="0.05" value="1">
                   <span id="align-vol-playback-val" class="align-mixer-val">100%</span>
                 </label>
 
                 <label class="align-mixer-control" for="align-vol-voice">
-                  <span class="align-mixer-label">🎤 Voz</span>
+                  <span class="align-mixer-label">🎤</span>
                   <input type="range" id="align-vol-voice" min="0" max="1.5" step="0.05" value="1">
                   <span id="align-vol-voice-val" class="align-mixer-val">100%</span>
                 </label>
+
+                <div class="align-toolbar-right">
+                  <div class="align-zoom-group" role="group" aria-label="Zoom horizontal da forma de onda">
+                    <button type="button" class="align-zoom-btn active" data-zoom="1">1x</button>
+                    <button type="button" class="align-zoom-btn" data-zoom="2">2x</button>
+                    <button type="button" class="align-zoom-btn" data-zoom="4">4x</button>
+                  </div>
+                  <span id="align-guide-time" class="align-guide-badge">Guia: 00:00.0</span>
+                </div>
               </div>
 
               <div id="align-pan-row" class="align-pan-row" hidden>
@@ -242,69 +241,93 @@
 
             <div id="markers-section" class="markers-inline-bar">
               <div class="markers-inline-head">
-                <span class="markers-inline-title">🔖 Trechos Marcados</span>
+                <span class="markers-inline-title">🔖 Trechos</span>
                 <div id="markers-list" class="markers-list">
                   <p class="markers-empty">Selecione uma música para usar marcadores.</p>
                 </div>
                 <span id="markers-status" class="muted-tag"></span>
+                <details class="marker-add-details">
+                  <summary class="marker-add-summary">➕ Trecho</summary>
+                  <form id="form-marker" class="marker-form marker-form-inline marker-popover-form">
+                    <input
+                      type="text"
+                      id="input-marker-name"
+                      placeholder="Nome do trecho (ex: Refrão)"
+                      disabled
+                      required
+                    >
+                    <input
+                      type="text"
+                      id="input-marker-time"
+                      placeholder="MM:SS"
+                      disabled
+                      required
+                    >
+                    <button type="button" id="btn-capture-time" class="btn-small" disabled>
+                      📍 Capturar
+                    </button>
+                    <button type="submit" id="btn-save-marker" class="btn-save-marker" disabled>
+                      💾 Salvar
+                    </button>
+                  </form>
+                </details>
               </div>
-
-              <details class="marker-add-details">
-                <summary class="marker-add-summary">➕ Novo Trecho</summary>
-                <form id="form-marker" class="marker-form marker-form-inline">
-                  <input
-                    type="text"
-                    id="input-marker-name"
-                    placeholder="Nome do trecho (ex: Refrão)"
-                    disabled
-                    required
-                  >
-                  <input
-                    type="text"
-                    id="input-marker-time"
-                    placeholder="MM:SS"
-                    disabled
-                    required
-                  >
-                  <button type="button" id="btn-capture-time" class="btn-small" disabled>
-                    📍 Capturar Tempo
-                  </button>
-                  <button type="submit" id="btn-save-marker" class="btn-save-marker" disabled>
-                    💾 Salvar Trecho
-                  </button>
-                </form>
-              </details>
             </div>
           </div>
 
           <!-- GRÁFICO MULTI-TRILHA UNIFICADO (PLAYBACK + 4 VOZES) -->
           <div class="section-block unified-waveforms-card">
-            <p id="align-feedback" class="align-feedback">
-              Selecione uma música no repertório à direita para alinhar as vozes e acompanhar a agulha ao vivo.
-            </p>
+            <div class="waveform-feedback-row">
+              <p id="align-feedback" class="align-feedback">
+                Selecione uma música no repertório à direita para alinhar as vozes e acompanhar a agulha ao vivo.
+              </p>
+              <span class="waveform-nav-hint">🖱️ Clique/Arraste em qualquer onda: navegar música • Shift+Arraste ou botões: alinhar voz</span>
+            </div>
 
             <div id="waveform-tracks" class="waveform-tracks">
               <div class="waveform-track waveform-track-master">
                 <div class="waveform-track-header">
                   <div class="waveform-title-group">
-                    <span class="waveform-track-title">🎹 Playback (Mestre — clique p/ saltar Ao Vivo ou mover guia)</span>
+                    <span class="waveform-track-title">🎹 Playback (Mestre — clique ou arraste para navegar)</span>
                     <span class="audio-format-badge" id="badge-fmt-playback">—</span>
                   </div>
                   <span class="waveform-offset-badge is-master">FIXA</span>
                 </div>
                 <div class="waveform-canvas-wrap">
-                  <canvas id="wave-playback" class="waveform-canvas waveform-canvas-master" height="68"></canvas>
+                  <canvas id="wave-playback" class="waveform-canvas waveform-canvas-master" height="48" title="Clique ou arraste para navegar na música"></canvas>
                 </div>
               </div>
 
               <div class="waveform-track waveform-track-voice" data-voz="tenor1">
-                <div class="waveform-track-header">
+                <div class="waveform-track-header waveform-track-singleline">
                   <div class="waveform-title-group">
                     <span class="waveform-track-title">1º Tenor</span>
                     <span class="audio-format-badge" data-fmt-voice="tenor1">—</span>
-                    <span class="voice-listening-badge" hidden>🔊 OUVINDO AGORA</span>
+                    <span class="voice-listening-badge" hidden>🔊 OUVINDO</span>
                   </div>
-                  <div class="waveform-track-controls">
+                  <div class="waveform-inline-tools">
+                    <div class="voice-offset-bar" role="group" aria-label="Ajuste fino de tempo de 1º Tenor">
+                      <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="-0.5" disabled title="Recuar 0.50s">-0.5s</button>
+                      <button type="button" class="btn-offset-step btn-offset-fine" data-delta="-0.05" disabled title="Recuar 50ms">-0.05s</button>
+                      <input
+                        type="text"
+                        inputmode="decimal"
+                        class="voice-offset-manual"
+                        value="+0.00s"
+                        autocomplete="off"
+                        spellcheck="false"
+                        aria-label="Deslocamento em segundos de 1º Tenor"
+                        disabled
+                      >
+                      <button type="button" class="btn-offset-step btn-offset-fine" data-delta="0.05" disabled title="Avançar 50ms">+0.05s</button>
+                      <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="0.5" disabled title="Avançar 0.50s">+0.5s</button>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn-apply-all-offset"
+                      title="Replicar este deslocamento para todas as 4 vozes"
+                      disabled
+                    >🧲 Alinhar Todas</button>
                     <div class="voice-preview-group">
                       <button type="button" class="btn-preview-voice" disabled title="Ouvir 1º Tenor localmente no PC (sem liberar nos celulares)">🎧 Ouvir Local</button>
                       <button type="button" class="btn-preview-pause-voice" disabled title="Pausar pré-escuta local">⏸️</button>
@@ -312,43 +335,41 @@
                     </div>
                   </div>
                 </div>
-                <div class="waveform-offset-row">
-                  <div class="voice-offset-bar" role="group" aria-label="Ajuste fino de tempo de 1º Tenor">
-                    <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="-0.5" disabled title="Recuar 0.50s">-0.5s</button>
-                    <button type="button" class="btn-offset-step btn-offset-fine" data-delta="-0.05" disabled title="Recuar 50ms">-0.05s</button>
-                    <input
-                      type="text"
-                      inputmode="decimal"
-                      class="voice-offset-manual"
-                      value="+0.00s"
-                      autocomplete="off"
-                      spellcheck="false"
-                      aria-label="Deslocamento em segundos de 1º Tenor"
-                      disabled
-                    >
-                    <button type="button" class="btn-offset-step btn-offset-fine" data-delta="0.05" disabled title="Avançar 50ms">+0.05s</button>
-                    <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="0.5" disabled title="Avançar 0.50s">+0.5s</button>
-                  </div>
-                  <button
-                    type="button"
-                    class="btn-apply-all-offset"
-                    title="Replicar este deslocamento para todas as 4 vozes"
-                    disabled
-                  >🧲 Alinhar Todas por Esta</button>
-                </div>
                 <div class="waveform-canvas-wrap">
-                  <canvas class="waveform-canvas waveform-canvas-voice" height="58"></canvas>
+                  <canvas class="waveform-canvas waveform-canvas-voice" height="44" title="Clique/Arraste: navegar música • Shift+Arraste ou botões: alinhar voz"></canvas>
                 </div>
               </div>
 
               <div class="waveform-track waveform-track-voice" data-voz="tenor2">
-                <div class="waveform-track-header">
+                <div class="waveform-track-header waveform-track-singleline">
                   <div class="waveform-title-group">
                     <span class="waveform-track-title">2º Tenor</span>
                     <span class="audio-format-badge" data-fmt-voice="tenor2">—</span>
-                    <span class="voice-listening-badge" hidden>🔊 OUVINDO AGORA</span>
+                    <span class="voice-listening-badge" hidden>🔊 OUVINDO</span>
                   </div>
-                  <div class="waveform-track-controls">
+                  <div class="waveform-inline-tools">
+                    <div class="voice-offset-bar" role="group" aria-label="Ajuste fino de tempo de 2º Tenor">
+                      <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="-0.5" disabled title="Recuar 0.50s">-0.5s</button>
+                      <button type="button" class="btn-offset-step btn-offset-fine" data-delta="-0.05" disabled title="Recuar 50ms">-0.05s</button>
+                      <input
+                        type="text"
+                        inputmode="decimal"
+                        class="voice-offset-manual"
+                        value="+0.00s"
+                        autocomplete="off"
+                        spellcheck="false"
+                        aria-label="Deslocamento em segundos de 2º Tenor"
+                        disabled
+                      >
+                      <button type="button" class="btn-offset-step btn-offset-fine" data-delta="0.05" disabled title="Avançar 50ms">+0.05s</button>
+                      <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="0.5" disabled title="Avançar 0.50s">+0.5s</button>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn-apply-all-offset"
+                      title="Replicar este deslocamento para todas as 4 vozes"
+                      disabled
+                    >🧲 Alinhar Todas</button>
                     <div class="voice-preview-group">
                       <button type="button" class="btn-preview-voice" disabled title="Ouvir 2º Tenor localmente no PC (sem liberar nos celulares)">🎧 Ouvir Local</button>
                       <button type="button" class="btn-preview-pause-voice" disabled title="Pausar pré-escuta local">⏸️</button>
@@ -356,43 +377,41 @@
                     </div>
                   </div>
                 </div>
-                <div class="waveform-offset-row">
-                  <div class="voice-offset-bar" role="group" aria-label="Ajuste fino de tempo de 2º Tenor">
-                    <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="-0.5" disabled title="Recuar 0.50s">-0.5s</button>
-                    <button type="button" class="btn-offset-step btn-offset-fine" data-delta="-0.05" disabled title="Recuar 50ms">-0.05s</button>
-                    <input
-                      type="text"
-                      inputmode="decimal"
-                      class="voice-offset-manual"
-                      value="+0.00s"
-                      autocomplete="off"
-                      spellcheck="false"
-                      aria-label="Deslocamento em segundos de 2º Tenor"
-                      disabled
-                    >
-                    <button type="button" class="btn-offset-step btn-offset-fine" data-delta="0.05" disabled title="Avançar 50ms">+0.05s</button>
-                    <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="0.5" disabled title="Avançar 0.50s">+0.5s</button>
-                  </div>
-                  <button
-                    type="button"
-                    class="btn-apply-all-offset"
-                    title="Replicar este deslocamento para todas as 4 vozes"
-                    disabled
-                  >🧲 Alinhar Todas por Esta</button>
-                </div>
                 <div class="waveform-canvas-wrap">
-                  <canvas class="waveform-canvas waveform-canvas-voice" height="58"></canvas>
+                  <canvas class="waveform-canvas waveform-canvas-voice" height="44" title="Clique/Arraste: navegar música • Shift+Arraste ou botões: alinhar voz"></canvas>
                 </div>
               </div>
 
               <div class="waveform-track waveform-track-voice" data-voz="baritono">
-                <div class="waveform-track-header">
+                <div class="waveform-track-header waveform-track-singleline">
                   <div class="waveform-title-group">
                     <span class="waveform-track-title">Barítono</span>
                     <span class="audio-format-badge" data-fmt-voice="baritono">—</span>
-                    <span class="voice-listening-badge" hidden>🔊 OUVINDO AGORA</span>
+                    <span class="voice-listening-badge" hidden>🔊 OUVINDO</span>
                   </div>
-                  <div class="waveform-track-controls">
+                  <div class="waveform-inline-tools">
+                    <div class="voice-offset-bar" role="group" aria-label="Ajuste fino de tempo de Barítono">
+                      <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="-0.5" disabled title="Recuar 0.50s">-0.5s</button>
+                      <button type="button" class="btn-offset-step btn-offset-fine" data-delta="-0.05" disabled title="Recuar 50ms">-0.05s</button>
+                      <input
+                        type="text"
+                        inputmode="decimal"
+                        class="voice-offset-manual"
+                        value="+0.00s"
+                        autocomplete="off"
+                        spellcheck="false"
+                        aria-label="Deslocamento em segundos de Barítono"
+                        disabled
+                      >
+                      <button type="button" class="btn-offset-step btn-offset-fine" data-delta="0.05" disabled title="Avançar 50ms">+0.05s</button>
+                      <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="0.5" disabled title="Avançar 0.50s">+0.5s</button>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn-apply-all-offset"
+                      title="Replicar este deslocamento para todas as 4 vozes"
+                      disabled
+                    >🧲 Alinhar Todas</button>
                     <div class="voice-preview-group">
                       <button type="button" class="btn-preview-voice" disabled title="Ouvir Barítono localmente no PC (sem liberar nos celulares)">🎧 Ouvir Local</button>
                       <button type="button" class="btn-preview-pause-voice" disabled title="Pausar pré-escuta local">⏸️</button>
@@ -400,43 +419,41 @@
                     </div>
                   </div>
                 </div>
-                <div class="waveform-offset-row">
-                  <div class="voice-offset-bar" role="group" aria-label="Ajuste fino de tempo de Barítono">
-                    <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="-0.5" disabled title="Recuar 0.50s">-0.5s</button>
-                    <button type="button" class="btn-offset-step btn-offset-fine" data-delta="-0.05" disabled title="Recuar 50ms">-0.05s</button>
-                    <input
-                      type="text"
-                      inputmode="decimal"
-                      class="voice-offset-manual"
-                      value="+0.00s"
-                      autocomplete="off"
-                      spellcheck="false"
-                      aria-label="Deslocamento em segundos de Barítono"
-                      disabled
-                    >
-                    <button type="button" class="btn-offset-step btn-offset-fine" data-delta="0.05" disabled title="Avançar 50ms">+0.05s</button>
-                    <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="0.5" disabled title="Avançar 0.50s">+0.5s</button>
-                  </div>
-                  <button
-                    type="button"
-                    class="btn-apply-all-offset"
-                    title="Replicar este deslocamento para todas as 4 vozes"
-                    disabled
-                  >🧲 Alinhar Todas por Esta</button>
-                </div>
                 <div class="waveform-canvas-wrap">
-                  <canvas class="waveform-canvas waveform-canvas-voice" height="58"></canvas>
+                  <canvas class="waveform-canvas waveform-canvas-voice" height="44" title="Clique/Arraste: navegar música • Shift+Arraste ou botões: alinhar voz"></canvas>
                 </div>
               </div>
 
               <div class="waveform-track waveform-track-voice" data-voz="baixo">
-                <div class="waveform-track-header">
+                <div class="waveform-track-header waveform-track-singleline">
                   <div class="waveform-title-group">
                     <span class="waveform-track-title">Baixo</span>
                     <span class="audio-format-badge" data-fmt-voice="baixo">—</span>
-                    <span class="voice-listening-badge" hidden>🔊 OUVINDO AGORA</span>
+                    <span class="voice-listening-badge" hidden>🔊 OUVINDO</span>
                   </div>
-                  <div class="waveform-track-controls">
+                  <div class="waveform-inline-tools">
+                    <div class="voice-offset-bar" role="group" aria-label="Ajuste fino de tempo de Baixo">
+                      <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="-0.5" disabled title="Recuar 0.50s">-0.5s</button>
+                      <button type="button" class="btn-offset-step btn-offset-fine" data-delta="-0.05" disabled title="Recuar 50ms">-0.05s</button>
+                      <input
+                        type="text"
+                        inputmode="decimal"
+                        class="voice-offset-manual"
+                        value="+0.00s"
+                        autocomplete="off"
+                        spellcheck="false"
+                        aria-label="Deslocamento em segundos de Baixo"
+                        disabled
+                      >
+                      <button type="button" class="btn-offset-step btn-offset-fine" data-delta="0.05" disabled title="Avançar 50ms">+0.05s</button>
+                      <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="0.5" disabled title="Avançar 0.50s">+0.5s</button>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn-apply-all-offset"
+                      title="Replicar este deslocamento para todas as 4 vozes"
+                      disabled
+                    >🧲 Alinhar Todas</button>
                     <div class="voice-preview-group">
                       <button type="button" class="btn-preview-voice" disabled title="Ouvir Baixo localmente no PC (sem liberar nos celulares)">🎧 Ouvir Local</button>
                       <button type="button" class="btn-preview-pause-voice" disabled title="Pausar pré-escuta local">⏸️</button>
@@ -444,32 +461,8 @@
                     </div>
                   </div>
                 </div>
-                <div class="waveform-offset-row">
-                  <div class="voice-offset-bar" role="group" aria-label="Ajuste fino de tempo de Baixo">
-                    <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="-0.5" disabled title="Recuar 0.50s">-0.5s</button>
-                    <button type="button" class="btn-offset-step btn-offset-fine" data-delta="-0.05" disabled title="Recuar 50ms">-0.05s</button>
-                    <input
-                      type="text"
-                      inputmode="decimal"
-                      class="voice-offset-manual"
-                      value="+0.00s"
-                      autocomplete="off"
-                      spellcheck="false"
-                      aria-label="Deslocamento em segundos de Baixo"
-                      disabled
-                    >
-                    <button type="button" class="btn-offset-step btn-offset-fine" data-delta="0.05" disabled title="Avançar 50ms">+0.05s</button>
-                    <button type="button" class="btn-offset-step btn-offset-coarse" data-delta="0.5" disabled title="Avançar 0.50s">+0.5s</button>
-                  </div>
-                  <button
-                    type="button"
-                    class="btn-apply-all-offset"
-                    title="Replicar este deslocamento para todas as 4 vozes"
-                    disabled
-                  >🧲 Alinhar Todas por Esta</button>
-                </div>
                 <div class="waveform-canvas-wrap">
-                  <canvas class="waveform-canvas waveform-canvas-voice" height="58"></canvas>
+                  <canvas class="waveform-canvas waveform-canvas-voice" height="44" title="Clique/Arraste: navegar música • Shift+Arraste ou botões: alinhar voz"></canvas>
                 </div>
               </div>
             </div>

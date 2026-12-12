@@ -48,14 +48,14 @@ body {
 /* Header */
 .panel-header {
   flex-shrink: 0;
-  height: 56px;
-  padding: 0 18px;
+  height: 44px;
+  padding: 0 14px;
   background: #0e1420;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
 .brand {
@@ -153,9 +153,9 @@ body {
   flex: 1;
   display: grid;
   grid-template-columns: 2.25fr 1fr;
-  gap: 14px;
-  height: calc(100vh - 56px);
-  padding: 14px;
+  gap: 10px;
+  height: calc(100vh - 44px);
+  padding: 8px;
   overflow: hidden;
   background: radial-gradient(circle at 35% 0%, rgba(56, 189, 248, 0.06), transparent 55%), var(--bg);
 }
@@ -1169,6 +1169,19 @@ body {
   white-space: nowrap;
 }
 
+.offsets-saved-badge.is-syncing {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+  animation: pulse-dot 1.2s ease-in-out infinite;
+}
+
+.offsets-saved-badge.is-saved {
+  background: rgba(34, 197, 94, 0.2);
+  border-color: rgba(74, 222, 128, 0.55);
+  color: #4ade80;
+}
+
 .align-mixer-bar {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1284,14 +1297,14 @@ body {
 .waveform-tracks {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
 }
 
 .waveform-track {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 7px 9px;
+  gap: 3px;
+  padding: 4px 7px;
   border-radius: var(--radius-sm);
   background: var(--surface-alt);
   border: 1px solid var(--border);
@@ -1571,27 +1584,64 @@ body {
   overflow: hidden;
   border: 1px solid rgba(148, 163, 184, 0.16);
   background: #0b1220;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.waveform-canvas-wrap:hover {
+  border-color: rgba(56, 189, 248, 0.55);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.22);
+}
+
+.waveform-tracks.is-timeline-scrubbing .waveform-canvas-wrap {
+  border-color: rgba(34, 197, 94, 0.55);
+  box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.22);
 }
 
 .waveform-canvas {
   display: block;
   width: 100%;
   user-select: none;
-}
-
-.waveform-canvas-master {
-  height: 68px;
-  cursor: crosshair;
-}
-
-.waveform-canvas-voice {
-  height: 58px;
-  cursor: grab;
+  cursor: ew-resize;
   touch-action: none;
 }
 
+.waveform-canvas-master {
+  height: 48px;
+  cursor: ew-resize;
+}
+
+.waveform-canvas-voice {
+  height: 44px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.waveform-canvas.is-scrubbing {
+  cursor: ew-resize;
+}
+
+.waveform-canvas-voice.is-offset-dragging,
 .waveform-canvas-voice.is-dragging {
   cursor: grabbing;
+}
+
+.waveform-feedback-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.waveform-nav-hint {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #93c5fd;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 999px;
+  padding: 2px 9px;
+  white-space: nowrap;
 }
 
 /* Trechos / Marcadores */
@@ -2815,16 +2865,34 @@ body {
    ========================================================= */
 .stage-studio-header {
   flex-wrap: wrap;
-  gap: 10px;
-  padding: 10px 14px;
+  gap: 8px;
+  padding: 6px 10px;
+}
+
+.col-stage-studio .col-body {
+  padding: 6px 8px;
+  gap: 5px;
+}
+
+.col-stage-studio .voice-toggle-btn {
+  padding: 5px 7px;
+  gap: 6px;
+}
+
+.col-stage-studio .light-name {
+  font-size: 0.76rem;
+}
+
+.col-stage-studio .light-state {
+  font-size: 0.64rem;
 }
 
 .stage-header-title-block {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
-  flex: 1 1 220px;
+  flex: 1 1 200px;
 }
 
 .stage-title-inline {
@@ -2835,7 +2903,7 @@ body {
 }
 
 .stage-title-inline .current-song-name {
-  font-size: 1rem;
+  font-size: 0.92rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2858,43 +2926,44 @@ body {
 }
 
 .unified-transport-card {
-  gap: 10px;
-  padding: 11px 12px;
+  gap: 5px;
+  padding: 6px 8px;
   background: linear-gradient(180deg, rgba(20, 29, 46, 0.96), rgba(15, 22, 36, 0.96));
 }
 
 .live-control-strip {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 4px;
 }
 
 .live-transport-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
 .btn-play-unified {
   width: auto;
-  flex: 1 1 195px;
-  padding: 10px 14px;
-  font-size: 0.88rem;
+  flex: 1 1 180px;
+  padding: 7px 12px;
+  font-size: 0.82rem;
   white-space: nowrap;
 }
 
 .live-secondary-btns {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .live-secondary-btns .btn-pause,
 .live-secondary-btns .btn-reset,
 .live-secondary-btns .btn-pulse {
   width: auto;
-  padding: 9px 11px;
+  padding: 6px 9px;
+  font-size: 0.74rem;
   white-space: nowrap;
 }
 
@@ -2902,11 +2971,11 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 6px 10px;
+  padding: 5px 8px;
   border-radius: var(--radius-sm);
   background: rgba(11, 15, 23, 0.8);
   border: 1px solid var(--border-strong);
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 800;
   color: var(--text);
   font-variant-numeric: tabular-nums;
@@ -2919,74 +2988,85 @@ body {
 .live-volume-inline {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 9px;
+  gap: 5px;
+  padding: 4px 8px;
   border-radius: var(--radius-sm);
   background: rgba(11, 15, 23, 0.65);
   border: 1px solid var(--border);
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   color: var(--text-muted);
 }
 
 .live-volume-inline input[type="range"] {
-  width: 82px;
+  width: 72px;
   accent-color: var(--green);
   cursor: pointer;
+}
+
+.live-scrubber-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.live-scrubber-row .scrubber-block {
+  flex: 1 1 260px;
+  min-width: 140px;
+}
+
+.live-scrubber-row .scrubber-track-wrap {
+  height: 16px;
+}
+
+.live-scrubber-row .playback-status {
+  font-size: 0.72rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 38%;
 }
 
 .local-preview-strip {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-top: 9px;
+  gap: 4px;
+  padding-top: 5px;
   border-top: 1px solid var(--border);
 }
 
-.local-preview-top-row {
+.local-preview-compact-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
+}
+
+.local-preview-compact-row .align-snippet-control {
+  flex: 1 1 130px;
+  min-width: 120px;
+}
+
+.local-preview-compact-row .align-mixer-control {
+  flex: 0 1 125px;
+  min-width: 105px;
 }
 
 .local-strip-tag {
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--text-muted);
-  margin-right: 2px;
-}
-
-.local-preview-mixer-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 7px 10px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-}
-
-.local-preview-mixer-row .align-snippet-control {
-  flex: 1 1 190px;
-  min-width: 170px;
-}
-
-.local-preview-mixer-row .align-mixer-control {
-  flex: 1 1 150px;
-  min-width: 140px;
 }
 
 .unified-stage-strip {
-  gap: 9px;
-  padding: 10px 12px;
+  gap: 5px;
+  padding: 5px 8px;
 }
 
 .voices-semaphore-inline {
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
 }
 
 @media (max-width: 960px) {
@@ -2998,20 +3078,21 @@ body {
 .markers-inline-bar {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding-top: 8px;
+  gap: 4px;
+  padding-top: 5px;
   border-top: 1px solid var(--border);
 }
 
 .markers-inline-head {
+  position: relative;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
 .markers-inline-title {
-  font-size: 0.74rem;
+  font-size: 0.7rem;
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -3020,19 +3101,34 @@ body {
 }
 
 .markers-inline-head .markers-list {
-  flex: 1 1 260px;
+  flex: 1 1 240px;
+  gap: 4px;
+}
+
+.col-stage-studio .marker-play-btn {
+  padding: 3px 7px;
+  font-size: 0.72rem;
+}
+
+.col-stage-studio .marker-delete-btn {
+  padding: 3px 7px;
+  font-size: 0.78rem;
 }
 
 .marker-add-details {
-  border-top: 1px dashed rgba(255, 255, 255, 0.08);
-  padding-top: 6px;
+  position: relative;
+  margin-left: auto;
 }
 
 .marker-add-summary {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 0.74rem;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.12);
+  font-size: 0.7rem;
   font-weight: 700;
   color: #bae6fd;
   cursor: pointer;
@@ -3044,32 +3140,86 @@ body {
   display: none;
 }
 
+.marker-popover-form {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 360px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  background: #0f172a;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
+}
+
 .marker-form-inline {
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin-top: 7px;
   padding-top: 0;
   border-top: none;
 }
 
 .marker-form-inline input#input-marker-name {
-  flex: 2 1 170px;
+  flex: 2 1 140px;
   width: auto;
+  padding: 6px 8px;
 }
 
 .marker-form-inline input#input-marker-time {
-  flex: 0 0 84px;
-  width: 84px;
+  flex: 0 0 74px;
+  width: 74px;
+  padding: 6px 8px;
 }
 
 .marker-form-inline .btn-save-marker {
   width: auto;
-  padding: 8px 12px;
+  padding: 6px 10px;
 }
 
 .unified-waveforms-card {
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 4px;
+  padding: 5px 8px;
+  flex: 1;
+  min-height: 0;
+}
+
+.waveform-track-singleline {
+  gap: 5px;
+}
+
+.waveform-inline-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.waveform-track-singleline .btn-offset-step {
+  min-height: 28px;
+  padding: 3px 8px;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.waveform-track-singleline .voice-offset-manual {
+  width: 68px;
+  min-height: 28px;
+  padding: 2px 4px;
+  font-size: 0.78rem;
+}
+
+.waveform-track-singleline .btn-apply-all-offset {
+  min-height: 28px;
+  padding: 3px 8px;
+  font-size: 0.72rem;
+}
+
+.waveform-track-singleline .btn-preview-voice,
+.waveform-track-singleline .btn-preview-pause-voice,
+.waveform-track-singleline .btn-preview-restart-voice {
+  min-height: 28px;
+  padding: 3px 8px;
 }
