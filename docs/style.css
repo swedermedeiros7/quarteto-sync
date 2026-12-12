@@ -704,6 +704,13 @@ body {
   opacity: 0.96;
 }
 
+.mesa-remote-play-btn.is-locked-finished:disabled {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.2), rgba(30, 41, 59, 0.92));
+  border-color: rgba(52, 211, 153, 0.48);
+  color: #a7f3d0;
+  opacity: 0.94;
+}
+
 .mesa-remote-feedback {
   font-size: 0.74rem;
   font-weight: 600;
@@ -1031,6 +1038,7 @@ body {
 
 /* Console Visual Limpo, Minimalista e Centralizado da Sonoplastia / Mesa de Som */
 body.is-mesa-mode #lyrics-container,
+body.is-mesa-mode #singer-audio-strip,
 body.is-mesa-mode #volume-control-row,
 body.is-mesa-mode #bluetooth-comp-row,
 body.is-mesa-mode #playback-time {
@@ -1201,4 +1209,172 @@ body.is-mesa-mode .btn-change-voice:disabled {
     padding: 0 10px;
     gap: 4px;
   }
+}
+
+/* =========================================================
+   LAYOUT MOBILE COMPACTO PARA CANTORES (MÁXIMA ÁREA DA LETRA)
+   ========================================================= */
+body:not(.is-mesa-mode) .screen-stage {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+body:not(.is-mesa-mode) .stage-control-col {
+  flex-shrink: 0;
+  padding: 8px 10px 6px;
+  gap: 6px;
+  background: rgba(13, 20, 35, 0.95);
+  border-bottom: 1px solid var(--border);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+body:not(.is-mesa-mode) .stage-header-card {
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  gap: 4px;
+}
+
+body:not(.is-mesa-mode) .stage-header-top {
+  gap: 6px;
+}
+
+body:not(.is-mesa-mode) .voice-badge {
+  padding: 4px 10px;
+  font-size: 0.74rem;
+  gap: 5px;
+}
+
+body:not(.is-mesa-mode) .clock-sync-badge {
+  padding: 2px 7px;
+  font-size: 0.65rem;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body:not(.is-mesa-mode) .btn-change-voice {
+  min-height: 28px;
+  padding: 3px 10px;
+  font-size: 0.72rem;
+}
+
+body:not(.is-mesa-mode) .song-title {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body:not(.is-mesa-mode) .stage-toolbar {
+  padding: 0;
+  border-bottom: none;
+  gap: 5px;
+}
+
+body:not(.is-mesa-mode) .audio-ready-banner {
+  padding: 4px 8px;
+  gap: 4px;
+  border-radius: 8px;
+}
+
+body:not(.is-mesa-mode) .playback-bar {
+  font-size: 0.74rem;
+  gap: 6px;
+}
+
+body:not(.is-mesa-mode) .playback-status-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body:not(.is-mesa-mode) .playback-time {
+  font-size: 0.72rem;
+  padding: 2px 7px;
+}
+
+body:not(.is-mesa-mode) .audio-progress-track {
+  height: 3px;
+}
+
+body:not(.is-mesa-mode) .director-mute-banner {
+  padding: 4px 8px;
+  font-size: 0.74rem;
+}
+
+body:not(.is-mesa-mode) .singer-audio-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+body:not(.is-mesa-mode) .volume-control {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 3px 8px;
+  min-height: 32px;
+  gap: 6px;
+  border-radius: 9px;
+}
+
+body:not(.is-mesa-mode) #volume-slider::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+}
+
+body:not(.is-mesa-mode) #volume-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+}
+
+body:not(.is-mesa-mode) .volume-value {
+  min-width: 34px;
+  font-size: 0.72rem;
+}
+
+body:not(.is-mesa-mode) .bt-comp-control {
+  flex: 0 0 auto;
+  padding: 3px 6px;
+  min-height: 32px;
+  gap: 4px;
+  border-radius: 9px;
+  flex-wrap: nowrap;
+}
+
+body:not(.is-mesa-mode) .bt-comp-label {
+  font-size: 0.8rem;
+  line-height: 1;
+}
+
+body:not(.is-mesa-mode) .bt-comp-actions {
+  gap: 3px;
+}
+
+body:not(.is-mesa-mode) .bt-comp-btn {
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: 11px;
+  border-radius: 8px;
+}
+
+body:not(.is-mesa-mode) .bt-comp-value {
+  min-width: 38px;
+  font-size: 0.7rem;
+}
+
+body:not(.is-mesa-mode) .lyrics-container {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  padding: 14px 16px 52px;
 }

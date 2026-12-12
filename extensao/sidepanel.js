@@ -1414,7 +1414,7 @@
 
     btnPlay.disabled = !playbackBuffer;
     btnPause.disabled = !playbackBuffer || !isPlaying;
-    btnReset.disabled = !playbackBuffer || (!isPlaying && tempoAtualSegundos <= 0);
+    btnReset.disabled = !playbackBuffer;
     if (typeof syncTeleprompterTransportButtons === 'function') {
       syncTeleprompterTransportButtons();
     }
@@ -1652,7 +1652,7 @@
   function resetPlaybackToStart() {
     tempoAtualSegundos = 0;
     stopLocalPlayback(false);
-    broadcastCommand({ acao: 'SEEK', tempoAtual: 0 });
+    broadcastCommand({ acao: 'STOP_AND_RESET', tempoAtual: 0 });
     setPlaybackStatus('Zerado no início (00:00).', 'ready');
   }
 

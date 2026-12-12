@@ -127,6 +127,8 @@
   let remoteFeedbackTimer = null;
   let mesaRemotePlayPending = false;
   let mesaRemotePendingTimer = null;
+  let mesaFinishedLocked = false;
+  let mesaEndedNaturally = false;
   let currentRoomPassword = INITIAL_ROOM_PASSWORD;
   let authBlocked = false;
   let isHostAuthenticated = false;
@@ -192,7 +194,7 @@
     const currentFormatted = formatTime(seconds);
     const totalFormatted = formatTime(audioBuffer && audioBuffer.duration > 0 ? audioBuffer.duration : 0);
     if (playbackTimeEl) {
-      playbackTimeEl.textContent = currentFormatted;
+      playbackTimeEl.textContent = `${currentFormatted} / ${totalFormatted}`;
     }
     if (mesaTimeCurrentEl) {
       mesaTimeCurrentEl.textContent = currentFormatted;
@@ -450,7 +452,7 @@
 
     if (!isMesaStage) {
       btnRemotePlay.disabled = true;
-      btnRemotePlay.classList.remove('is-locked-live');
+      btnRemotePlay.classList.remove('is-locked-live', 'is-locked-finished');
       if (btnChangeVoice) btnChangeVoice.disabled = false;
       return;
     }
@@ -465,6 +467,7 @@
 
     if (playingOrWaiting) {
       btnRemotePlay.disabled = true;
+      btnRemotePlay.classList.remove('is-locked-finished');
       btnRemotePlay.classList.add('is-locked-live');
       btnRemotePlay.textContent = '🔊 TOCANDO AO VIVO — Controle com o Diretor';
       if (btnChangeVoice) {
@@ -473,7 +476,20 @@
       return;
     }
 
-    btnRemotePlay.classList.remove('is-locked-live');
+    if (mesaFinishedLocked) {
+      btnRemotePlay.disabled = true;
+      btnRemotePlay.classList.remove('is-locked-live');
+      btnRemotePlay.classList.add('is-locked-finished');
+      btnRemotePlay.textContent = mesaEndedNaturally
+        ? '✅ Música Concluída — Aguardando Diretor'
+        : '⏸ Pausado — Aguardando Diretor';
+      if (btnChangeVoice) {
+        btnChangeVoice.disabled = false;
+      }
+      return;
+    }
+
+    btnRemotePlay.classList.remove('is-locked-live', 'is-locked-finished');
     btnRemotePlay.textContent = '▶ LIBERAR PLAYBACK';
     const readyToTrigger = Boolean(
       conn &&
@@ -832,6 +848,10 @@
         const pos = getLocalPlaybackPosition();
         updateTimeDisplay(pos);
         syncLyricsScroll(pos);
+        if (audioBuffer.duration > 0 && pos >= audioBuffer.duration - 0.05) {
+          mesaFinishedLocked = true;
+          mesaEndedNaturally = true;
+        }
       }
       timerRafId = requestAnimationFrame(tick);
     };
@@ -928,8 +948,11 @@
       stopSourceNode();
       isPlaying = false;
       pausedOffset = 0;
+      mesaFinishedLocked = true;
+      mesaEndedNaturally = true;
       updateTimeDisplay(0);
       setPlaybackStatus('Música finalizada — aguardando o diretor...', 'ready');
+      updateMesaPlayButtonState();
       return;
     }
 
@@ -944,6 +967,8 @@
     scheduledStartCtxTime = startCtxTime;
     playbackStartCtxTime = startCtxTime - safePlaybackOffset;
     isPlaying = true;
+    mesaFinishedLocked = true;
+    mesaEndedNaturally = false;
     updateTimeDisplay(safePlaybackOffset);
     syncLyricsScroll(safePlaybackOffset);
     startTimerLoop();
@@ -955,6 +980,8 @@
         isPlaying = false;
         pausedOffset = 0;
         mesaRemotePlayPending = false;
+        mesaFinishedLocked = true;
+        mesaEndedNaturally = true;
         cancelTimerLoop();
         updateTimeDisplay(0);
         resetLyricsScroll(true);
@@ -1350,6 +1377,8 @@
 
     stopPlayback(false);
     audioBuffer = null;
+    mesaFinishedLocked = Boolean(songMsg.isPlaying);
+    mesaEndedNaturally = false;
     setAudioProgress(0, false);
     updateMesaPlayButtonState();
 
@@ -1530,6 +1559,8 @@
 
     cancelVoicePreload();
     mesaRemotePlayPending = false;
+    mesaFinishedLocked = false;
+    mesaEndedNaturally = false;
     if (mesaRemotePendingTimer !== null) {
       clearTimeout(mesaRemotePendingTimer);
       mesaRemotePendingTimer = null;
@@ -1772,6 +1803,10 @@
         if (incomingId) {
           expectedMusicaId = incomingId;
         }
+        if (incomingId && incomingId !== loadedMusicaId && !msg.isPlaying) {
+          mesaFinishedLocked = false;
+          mesaEndedNaturally = false;
+        }
         updateLobbySongTitle(msg.titulo);
         if (typeof msg.letra === 'string') {
           applyLyricsText(msg.letra);
@@ -1842,12 +1877,18 @@
 
       case 'CARREGAR_MUSICA':
         if (!shouldProcessCommand(msg)) break;
+        if (!msg.isPlaying) {
+          mesaFinishedLocked = false;
+          mesaEndedNaturally = false;
+        }
         loadSong(msg);
         break;
 
       case 'START_COUNTDOWN': {
         if (!shouldProcessCommand(msg)) break;
         pendingLateJoin = null;
+        mesaFinishedLocked = true;
+        mesaEndedNaturally = false;
         if (msg.musicaId) {
           expectedMusicaId = msg.musicaId;
         }
@@ -1883,6 +1924,8 @@
       case 'JUMP_NOW': {
         if (!shouldProcessCommand(msg)) break;
         pendingLateJoin = null;
+        mesaFinishedLocked = true;
+        mesaEndedNaturally = false;
         if (msg.musicaId) {
           expectedMusicaId = msg.musicaId;
         }
@@ -1928,6 +1971,8 @@
       case 'ZERAR': {
         pendingLateJoin = null;
         mesaRemotePlayPending = false;
+        mesaFinishedLocked = false;
+        mesaEndedNaturally = false;
         if (mesaRemotePendingTimer !== null) {
           clearTimeout(mesaRemotePendingTimer);
           mesaRemotePendingTimer = null;
@@ -1980,6 +2025,8 @@
         pausedOffset = targetSec;
 
         if (typeof msg.targetTimestamp === 'number') {
+          mesaFinishedLocked = true;
+          mesaEndedNaturally = false;
           if (msg.musicaId) {
             expectedMusicaId = msg.musicaId;
           }
@@ -2179,6 +2226,8 @@
           updateMesaPlayButtonState();
         } else if (hostPlaying && typeof rawOffset === 'number') {
           mesaRemotePlayPending = false;
+          mesaFinishedLocked = true;
+          mesaEndedNaturally = false;
           if (mesaRemotePendingTimer !== null) {
             clearTimeout(mesaRemotePendingTimer);
             mesaRemotePendingTimer = null;
@@ -2353,12 +2402,15 @@
       countdownRafId !== null ||
       pendingCountdown !== null ||
       mesaRemotePlayPending ||
+      mesaFinishedLocked ||
       (latestHostPlayback && latestHostPlayback.isPlaying)
     ) {
       return;
     }
 
     mesaRemotePlayPending = true;
+    mesaFinishedLocked = true;
+    mesaEndedNaturally = false;
     updateMesaPlayButtonState();
 
     const sent = sendToHost({
@@ -2374,6 +2426,7 @@
 
     if (!sent) {
       mesaRemotePlayPending = false;
+      mesaFinishedLocked = false;
       updateMesaPlayButtonState();
       if (mesaRemoteFeedbackEl) {
         mesaRemoteFeedbackEl.textContent = '⚠️ Sem conexão com o diretor';
@@ -2389,6 +2442,7 @@
       mesaRemotePendingTimer = null;
       if (mesaRemotePlayPending && !isPlaying && countdownRafId === null && pendingCountdown === null) {
         mesaRemotePlayPending = false;
+        mesaFinishedLocked = false;
         updateMesaPlayButtonState();
       }
     }, 3500);
