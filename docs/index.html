@@ -72,6 +72,14 @@
           <span class="voice-status">Disponível</span>
         </button>
       </div>
+
+      <button type="button" class="voice-card voice-card-mesa" data-voz="playback" data-voice="playback">
+        <span class="voice-info">
+          <span class="voice-title">🎹 Mesa de Som (Playback)</span>
+          <span class="voice-subtitle">Notebook da igreja • Playback sincronizado e controle remoto</span>
+        </span>
+        <span class="voice-status">Disponível</span>
+      </button>
     </section>
 
     <!-- TELA 2: LETRA + ESPERA DO DIRETOR -->
@@ -102,6 +110,18 @@
 
         <div id="director-mute-banner" class="director-mute-banner" hidden role="alert">
           🔇 Voz silenciada pelo diretor
+        </div>
+
+        <div id="mesa-remote-controls" class="mesa-remote-controls" hidden role="group" aria-label="Controle remoto geral da Mesa de Som">
+          <div class="mesa-remote-header">
+            <span class="mesa-remote-title">🎛️ Controle Remoto Geral</span>
+            <span id="mesa-remote-feedback" class="mesa-remote-feedback">Dispara para toda a equipe</span>
+          </div>
+          <div class="mesa-remote-actions">
+            <button type="button" id="btn-remote-play" class="mesa-remote-btn mesa-remote-play">▶ Dar Play Geral</button>
+            <button type="button" id="btn-remote-pause" class="mesa-remote-btn mesa-remote-pause">⏸ Pausar Geral</button>
+            <button type="button" id="btn-remote-reset" class="mesa-remote-btn mesa-remote-reset">⏮ Zerar Geral</button>
+          </div>
         </div>
 
         <label class="volume-control" for="volume-slider">

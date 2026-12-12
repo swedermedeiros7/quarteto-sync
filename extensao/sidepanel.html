@@ -59,8 +59,8 @@
         <div class="col-body">
           <div id="sync-validation-bar" class="sync-validation-bar" hidden role="status" aria-live="polite"></div>
 
-          <!-- TIRINHA COMPACTA DAS 4 VOZES -->
-          <div class="voices-semaphore voices-semaphore-inline" aria-label="Status das 4 vozes">
+          <!-- TIRINHA COMPACTA DAS 4 VOZES + MESA DE SOM -->
+          <div class="voices-semaphore voices-semaphore-inline" aria-label="Status das 4 vozes e Mesa de Som">
             <div class="voice-light" data-voz="tenor1">
               <button type="button" class="voice-toggle-btn" title="1º Tenor — Livre (clique para silenciar)">
                 <span class="light-dot" aria-hidden="true"></span>
@@ -111,6 +111,19 @@
                 <span class="voice-mute-icon" aria-hidden="true">🔊</span>
               </button>
               <button type="button" class="voice-release-btn" hidden title="Destravar Baixo" aria-label="Destravar Baixo">×</button>
+            </div>
+
+            <div id="pill-playback" class="voice-light voice-light-mesa" data-voz="playback">
+              <button type="button" class="voice-toggle-btn" title="Mesa de Som (Playback) — Livre (clique para silenciar)">
+                <span class="light-dot" aria-hidden="true"></span>
+                <span class="voice-text-col">
+                  <span class="light-name">🎹 Mesa</span>
+                  <span class="light-state" hidden>Livre</span>
+                  <span class="voice-ready-badge" hidden></span>
+                </span>
+                <span class="voice-mute-icon" aria-hidden="true">🔊</span>
+              </button>
+              <button type="button" class="voice-release-btn" hidden title="Desconectar Mesa de Som" aria-label="Desconectar Mesa de Som">×</button>
             </div>
           </div>
 

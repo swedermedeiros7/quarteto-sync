@@ -3070,18 +3070,35 @@ body {
   color: var(--text-muted);
 }
 
-/* Tirinha super-compacta de 4 pílulas das vozes */
+/* Tirinha super-compacta de 4 pílulas das vozes + pílula da Mesa de Som */
 .voices-semaphore-inline {
   flex-shrink: 0;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 5px;
 }
 
 @media (max-width: 960px) {
   .voices-semaphore-inline {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
+
+.voices-semaphore-inline .voice-light-mesa {
+  border-style: dashed;
+  border-color: rgba(56, 189, 248, 0.28);
+}
+
+.voices-semaphore-inline .voice-light-mesa.online:not(.muted) {
+  border-style: solid;
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #e0f2fe;
+}
+
+.voices-semaphore-inline .voice-light-mesa.online:not(.muted) .light-dot {
+  background: var(--blue);
+  box-shadow: 0 0 8px var(--blue);
 }
 
 .voices-semaphore-inline .voice-light {

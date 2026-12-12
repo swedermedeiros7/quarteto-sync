@@ -33,7 +33,17 @@
     tenor2: '2º Tenor',
     baritono: 'Barítono',
     baixo: 'Baixo',
+    playback: 'Mesa de Som (Playback)',
   };
+
+  function getSongAudioUrlForVoice(songObj, voz) {
+    if (!songObj || !voz) return '';
+    return (
+      (songObj.audios && songObj.audios[voz]) ||
+      (songObj.arquivos && songObj.arquivos[voz]) ||
+      ''
+    );
+  }
 
   // DOM Elements
   const screenLobby = document.getElementById('screen-lobby');
@@ -57,6 +67,11 @@
   const audioProgressTrack = document.getElementById('audio-progress-track');
   const audioProgressBar = document.getElementById('audio-progress-bar');
   const directorMuteBanner = document.getElementById('director-mute-banner');
+  const mesaRemoteControlsEl = document.getElementById('mesa-remote-controls');
+  const mesaRemoteFeedbackEl = document.getElementById('mesa-remote-feedback');
+  const btnRemotePlay = document.getElementById('btn-remote-play');
+  const btnRemotePause = document.getElementById('btn-remote-pause');
+  const btnRemoteReset = document.getElementById('btn-remote-reset');
   const volumeSlider = document.getElementById('volume-slider');
   const volumeValueEl = document.getElementById('volume-value');
   const btnBtMinus = document.getElementById('btn-bt-minus');
@@ -95,6 +110,7 @@
   let hostWatchdogTimer = null;
   let lastHostSignalAt = 0;
   let pulseFeedbackTimer = null;
+  let remoteFeedbackTimer = null;
   let lastProcessedCommandSeq = 0;
 
   let occupiedVoices = {};
@@ -570,6 +586,7 @@
   }
 
   function resolveVoiceOffset(songMsg) {
+    if (selectedVoice === 'playback') return 0;
     if (!songMsg || typeof songMsg !== 'object') return 0;
     if (typeof songMsg.voiceOffset === 'number' && Number.isFinite(songMsg.voiceOffset)) {
       return songMsg.voiceOffset;
@@ -848,7 +865,7 @@
       const songs = await fetchRepertorioList();
       if (myRunToken !== preloadRunToken || selectedVoice !== voz) return;
 
-      const readySongs = songs.filter((song) => song && song.audios && song.audios[voz]);
+      const readySongs = songs.filter((song) => Boolean(getSongAudioUrlForVoice(song, voz)));
       const cache = typeof caches !== 'undefined'
         ? await caches.open(AUDIO_CACHE_NAME).catch(() => null)
         : null;
@@ -861,7 +878,7 @@
         }
         if (myRunToken !== preloadRunToken || selectedVoice !== voz) return;
 
-        const url = normalizeAudioUrl(song.audios[voz]);
+        const url = normalizeAudioUrl(getSongAudioUrlForVoice(song, voz));
         if (!url) continue;
 
         try {
@@ -895,7 +912,12 @@
     loadingMusicaId = null;
     setAudioProgress(0, false);
     updateTimeDisplay(0);
-    setPlaybackStatus('✅ Pronto na RAM! Aguardando o diretor liberar o som...', 'ready');
+    setPlaybackStatus(
+      selectedVoice === 'playback'
+        ? '✅ Playback pronto na RAM! Use Play Geral ou aguarde o diretor...'
+        : '✅ Pronto na RAM! Aguardando o diretor liberar o som...',
+      'ready'
+    );
 
     if (selectedVoice && loadedMusicaId) {
       sendToHost({
@@ -1007,8 +1029,8 @@
       : null;
     const dadosObj = songMsg.musicaAtualDados || songMsg.musicaAtualPayload || fallbackRepoSong || null;
     const audioUrl = songMsg.audioUrl
-      || (selectedVoice && songMsg.audios && songMsg.audios[selectedVoice])
-      || (selectedVoice && dadosObj && dadosObj.audios && dadosObj.audios[selectedVoice])
+      || getSongAudioUrlForVoice(songMsg, selectedVoice)
+      || getSongAudioUrlForVoice(dadosObj, selectedVoice)
       || '';
 
     updateLobbySongTitle(titulo);
@@ -1092,7 +1114,7 @@
 
   function renderVoiceCards() {
     for (const card of voiceCards) {
-      const voz = card.dataset.voz;
+      const voz = card.dataset.voz || card.dataset.voice;
       const statusSpan = card.querySelector('.voice-status');
       const isSelected = selectedVoice === voz;
       const occupied = !isSelected && isVoiceOccupiedByOther(voz);
@@ -1128,7 +1150,17 @@
 
   function enterStageScreen(voz) {
     const label = VOICE_LABELS[voz] || voz;
-    activeVoiceBadge.textContent = `🎤 ${label.toUpperCase()}`;
+    const isMesa = voz === 'playback';
+    activeVoiceBadge.textContent = isMesa
+      ? '🎹 MESA DE SOM (PLAYBACK)'
+      : `🎤 ${label.toUpperCase()}`;
+    activeVoiceBadge.classList.toggle('is-playback', isMesa);
+    if (btnChangeVoice) {
+      btnChangeVoice.textContent = isMesa ? '⇄ Sair da Mesa' : '⇄ Trocar Voz';
+    }
+    if (mesaRemoteControlsEl) {
+      mesaRemoteControlsEl.hidden = !isMesa;
+    }
     if (stageHeaderCard) {
       stageHeaderCard.dataset.voz = voz;
     }
@@ -1169,6 +1201,15 @@
     voiceOffset = 0;
     setDirectorMute(false);
     selectedVoice = null;
+    if (mesaRemoteControlsEl) {
+      mesaRemoteControlsEl.hidden = true;
+    }
+    if (activeVoiceBadge) {
+      activeVoiceBadge.classList.remove('is-playback');
+    }
+    if (btnChangeVoice) {
+      btnChangeVoice.textContent = '⇄ Trocar Voz';
+    }
     renderVoiceCards();
     releaseWakeLock();
 
@@ -1177,7 +1218,7 @@
   }
 
   function handleVoiceSelection(card) {
-    const voz = card.dataset.voz;
+    const voz = card.dataset.voz || card.dataset.voice;
     if (!voz || card.disabled) return;
 
     // Inicializa/desbloqueia o AudioContext diretamente no toque do usuário
@@ -1254,7 +1295,12 @@
       pulseFeedbackTimer = null;
       if (!isPlaying && !loadingMusicaId) {
         if (audioBuffer) {
-          setPlaybackStatus('✅ Pronto na RAM! Aguardando o diretor liberar o som...', 'ready');
+          setPlaybackStatus(
+            selectedVoice === 'playback'
+              ? '✅ Playback pronto na RAM! Use Play Geral ou aguarde o diretor...'
+              : '✅ Pronto na RAM! Aguardando o diretor liberar o som...',
+            'ready'
+          );
         } else {
           setPlaybackStatus('Aguardando o diretor liberar o som...', 'waiting');
         }
@@ -1314,17 +1360,20 @@
         const dados = msg.musicaAtualDados
           || msg.musicaAtualPayload
           || (incomingId ? repertorioCache.find((item) => item && item.id === incomingId) : null);
+        const resolvedSelectedAudio = selectedVoice ? getSongAudioUrlForVoice(dados, selectedVoice) : '';
 
-        if (selectedVoice && dados && dados.audios && dados.audios[selectedVoice]) {
+        if (selectedVoice && resolvedSelectedAudio) {
           loadSong({
             musicaId: incomingId || dados.id,
             titulo: msg.titulo || dados.titulo,
             letra: typeof msg.letra === 'string' ? msg.letra : (dados.letra || ''),
-            audioUrl: dados.audios[selectedVoice],
+            audioUrl: resolvedSelectedAudio,
             offsets: dados.offsets || null,
-            voiceOffset: (dados.offsets && typeof dados.offsets[selectedVoice] === 'number')
-              ? dados.offsets[selectedVoice]
-              : 0,
+            voiceOffset: selectedVoice === 'playback'
+              ? 0
+              : ((dados.offsets && typeof dados.offsets[selectedVoice] === 'number')
+                ? dados.offsets[selectedVoice]
+                : 0),
           });
         } else if (incomingId && incomingId !== loadedMusicaId && incomingId !== loadingMusicaId) {
           stopPlayback(false);
@@ -1347,6 +1396,7 @@
         break;
 
       case 'SET_VOICE_OFFSET': {
+        if (selectedVoice === 'playback') break;
         if (msg.voz && selectedVoice && msg.voz !== selectedVoice) break;
         if (msg.musicaId && loadedMusicaId && msg.musicaId !== loadedMusicaId) break;
         const newOffset = Number(msg.offset);
@@ -1606,16 +1656,19 @@
           loadedMusicaId = null;
 
           const dados = msg.musicaAtualDados || msg.musicaAtualPayload;
-          if (dados && dados.audios && dados.audios[selectedVoice]) {
+          const hbAudioUrl = selectedVoice ? getSongAudioUrlForVoice(dados, selectedVoice) : '';
+          if (dados && hbAudioUrl) {
             loadSong({
               musicaId: dados.id || msg.musicaAtualId,
               titulo: dados.titulo || msg.musicaAtualTitulo,
               letra: dados.letra || '',
-              audioUrl: dados.audios[selectedVoice],
+              audioUrl: hbAudioUrl,
               offsets: dados.offsets || null,
-              voiceOffset: (dados.offsets && typeof dados.offsets[selectedVoice] === 'number')
-                ? dados.offsets[selectedVoice]
-                : 0,
+              voiceOffset: selectedVoice === 'playback'
+                ? 0
+                : ((dados.offsets && typeof dados.offsets[selectedVoice] === 'number')
+                  ? dados.offsets[selectedVoice]
+                  : 0),
               isPlaying: hostPlaying,
               currentOffset: rawOffset,
               serverTimestamp: msg.serverTimestamp,
@@ -1639,6 +1692,7 @@
         const hbOffsets = (hbDados && hbDados.offsets) || msg.offsets;
         if (
           selectedVoice &&
+          selectedVoice !== 'playback' &&
           hbOffsets &&
           typeof hbOffsets[selectedVoice] === 'number' &&
           Number.isFinite(hbOffsets[selectedVoice]) &&
@@ -1807,13 +1861,54 @@
   }
 
   // =========================================================
-  // EVENT LISTENERS
+  // CONTROLE REMOTO DA MESA DE SOM & EVENT LISTENERS
   // =========================================================
+  function sendRemoteTransport(comando) {
+    ensureAudioContext();
+    if (selectedVoice !== 'playback') return;
+
+    const sent = sendToHost({
+      acao: 'REMOTE_TRANSPORT',
+      comando,
+      voz: 'playback',
+    });
+
+    if (mesaRemoteFeedbackEl) {
+      const labels = {
+        PLAY: '▶ Play Geral enviado!',
+        PAUSE: '⏸ Pausar Geral enviado!',
+        RESET: '⏮ Zerar Geral enviado!',
+      };
+      mesaRemoteFeedbackEl.textContent = sent
+        ? (labels[comando] || 'Comando enviado!')
+        : '⚠️ Sem conexão com o diretor';
+      if (remoteFeedbackTimer !== null) {
+        clearTimeout(remoteFeedbackTimer);
+      }
+      remoteFeedbackTimer = setTimeout(() => {
+        remoteFeedbackTimer = null;
+        if (mesaRemoteFeedbackEl) {
+          mesaRemoteFeedbackEl.textContent = 'Dispara para toda a equipe';
+        }
+      }, 2200);
+    }
+  }
+
   for (const card of voiceCards) {
     card.addEventListener('click', () => handleVoiceSelection(card));
   }
 
   btnChangeVoice.addEventListener('click', () => returnToLobby(true));
+
+  if (btnRemotePlay) {
+    btnRemotePlay.addEventListener('click', () => sendRemoteTransport('PLAY'));
+  }
+  if (btnRemotePause) {
+    btnRemotePause.addEventListener('click', () => sendRemoteTransport('PAUSE'));
+  }
+  if (btnRemoteReset) {
+    btnRemoteReset.addEventListener('click', () => sendRemoteTransport('RESET'));
+  }
 
   volumeSlider.addEventListener('input', (event) => {
     updateVolume(event.target.value);
@@ -1844,6 +1939,10 @@
     if (pulseFeedbackTimer !== null) {
       clearTimeout(pulseFeedbackTimer);
       pulseFeedbackTimer = null;
+    }
+    if (remoteFeedbackTimer !== null) {
+      clearTimeout(remoteFeedbackTimer);
+      remoteFeedbackTimer = null;
     }
     stopAudioKeepAlive();
     if (selectedVoice) {

@@ -21,6 +21,12 @@
     baritono: 'Barítono',
     baixo: 'Baixo',
   };
+  const PLAYBACK_CHANNEL = 'playback';
+  const ALL_CHANNELS = [...VOICES, PLAYBACK_CHANNEL];
+  const CHANNEL_LABELS = {
+    ...VOICE_LABELS,
+    playback: 'Mesa de Som',
+  };
 
   // DOM Elements
   const hostStatusEl = document.getElementById('host-status');
@@ -166,12 +172,14 @@
     tenor2: null,
     baritono: null,
     baixo: null,
+    playback: null,
   };
   const vozesSilenciadas = {
     tenor1: false,
     tenor2: false,
     baritono: false,
     baixo: false,
+    playback: false,
   };
 
   let repertorio = [];
@@ -423,7 +431,7 @@
   }
 
   function getVoiceOfPeer(peerId) {
-    for (const voz of VOICES) {
+    for (const voz of ALL_CHANNELS) {
       const entry = vozesConectadas[voz];
       if (entry && entry.peerId === peerId) {
         return voz;
@@ -434,7 +442,7 @@
 
   function releaseVoicesByIdentity({ peerId = null, deviceId = null, voz = null } = {}) {
     let changed = false;
-    const targetVoices = voz && VOICES.includes(voz) ? [voz] : VOICES;
+    const targetVoices = voz && ALL_CHANNELS.includes(voz) ? [voz] : ALL_CHANNELS;
 
     for (const v of targetVoices) {
       const entry = vozesConectadas[v];
@@ -460,7 +468,7 @@
       }
     }
 
-    for (const voz of VOICES) {
+    for (const voz of ALL_CHANNELS) {
       const entry = vozesConectadas[voz];
       if (!entry) continue;
 
@@ -473,9 +481,9 @@
       }
     }
 
-    // 2. Regra estrita 1 aparelho = no máximo 1 voz (deduplicação por peerId e deviceId)
+    // 2. Regra estrita 1 aparelho = no máximo 1 canal (deduplicação por peerId e deviceId)
     const activeEntries = [];
-    for (const voz of VOICES) {
+    for (const voz of ALL_CHANNELS) {
       const entry = vozesConectadas[voz];
       if (entry) {
         activeEntries.push({ voz, entry });
@@ -503,7 +511,7 @@
 
   function getOccupiedPeerMap() {
     const map = {};
-    for (const voz of VOICES) {
+    for (const voz of ALL_CHANNELS) {
       map[voz] = vozesConectadas[voz] ? vozesConectadas[voz].peerId : null;
     }
     return map;
@@ -511,7 +519,7 @@
 
   function getOccupiedDeviceMap() {
     const map = {};
-    for (const voz of VOICES) {
+    for (const voz of ALL_CHANNELS) {
       map[voz] = vozesConectadas[voz] ? vozesConectadas[voz].deviceId : null;
     }
     return map;
@@ -532,10 +540,10 @@
   function getPendingVoicesForCurrentSong() {
     if (!selectedSong) return [];
     const pending = [];
-    for (const voz of VOICES) {
+    for (const voz of ALL_CHANNELS) {
       const entry = vozesConectadas[voz];
       if (entry && entry.loadedMusicaId !== selectedSong.id) {
-        pending.push(VOICE_LABELS[voz] || voz);
+        pending.push(CHANNEL_LABELS[voz] || voz);
       }
     }
     return pending;
@@ -544,7 +552,7 @@
   function renderSyncValidationBar() {
     if (!syncValidationBarEl) return;
 
-    const hasOccupied = VOICES.some((voz) => Boolean(vozesConectadas[voz]));
+    const hasOccupied = ALL_CHANNELS.some((voz) => Boolean(vozesConectadas[voz]));
     if (!selectedSong || !hasOccupied) {
       syncValidationBarEl.hidden = true;
       syncValidationBarEl.textContent = '';
@@ -561,7 +569,9 @@
       syncValidationBarEl.textContent = `⚠️ Aguardando ${pendingVoices.join(', ')} carregar a música atual...`;
     } else {
       syncValidationBarEl.classList.add('is-ready');
-      syncValidationBarEl.textContent = '✅ Todos os celulares prontos na música atual!';
+      syncValidationBarEl.textContent = vozesConectadas[PLAYBACK_CHANNEL]
+        ? '✅ Cantores e Mesa de Som prontos na música atual!'
+        : '✅ Todos os celulares prontos na música atual!';
     }
   }
 
@@ -572,7 +582,7 @@
       const entry = vozesConectadas[voz];
       const occupied = Boolean(entry);
       const muted = Boolean(vozesSilenciadas[voz]);
-      if (occupied) {
+      if (occupied && VOICES.includes(voz)) {
         occupiedCount += 1;
       }
 
@@ -600,7 +610,9 @@
           readyEl.hidden = false;
           readyEl.className = `voice-ready-badge ${isReady ? 'is-ready' : 'is-loading'}`;
           readyEl.textContent = isReady ? '✅ Pronta' : '⏳ Baixando...';
-          readyEl.title = isReady ? 'Música pronta neste celular' : 'Baixando música neste celular...';
+          readyEl.title = isReady
+            ? (voz === PLAYBACK_CHANNEL ? 'Playback pronto na Mesa de Som' : 'Música pronta neste celular')
+            : (voz === PLAYBACK_CHANNEL ? 'Baixando playback na Mesa de Som...' : 'Baixando música neste celular...');
           readySuffix = isReady ? ' • Pronta' : ' • Baixando';
         } else {
           readyEl.hidden = true;
@@ -609,7 +621,7 @@
         }
       }
       if (toggleBtn) {
-        toggleBtn.title = `${VOICE_LABELS[voz] || voz} — ${stateLabel}${readySuffix} (clique p/ silenciar)`;
+        toggleBtn.title = `${CHANNEL_LABELS[voz] || voz} — ${stateLabel}${readySuffix} (clique p/ silenciar)`;
       }
       if (iconEl) {
         iconEl.hidden = false;
@@ -619,13 +631,18 @@
         releaseBtn.hidden = !occupied;
       }
     }
-    connectedCountEl.textContent = `${occupiedCount}/${VOICES.length}`;
-    connectedCountEl.title = `${connections.size} ${connections.size === 1 ? 'conexão ativa' : 'conexões ativas'}`;
+    const mesaConnected = Boolean(vozesConectadas[PLAYBACK_CHANNEL]);
+    connectedCountEl.textContent = mesaConnected
+      ? `${occupiedCount}/${VOICES.length} + 🎹`
+      : `${occupiedCount}/${VOICES.length}`;
+    connectedCountEl.title = mesaConnected
+      ? `${occupiedCount}/4 cantores + Mesa de Som conectada (${connections.size} conexões)`
+      : `${connections.size} ${connections.size === 1 ? 'conexão ativa' : 'conexões ativas'}`;
     renderSyncValidationBar();
   }
 
   function toggleVoiceMute(voz) {
-    if (!VOICES.includes(voz)) return;
+    if (!ALL_CHANNELS.includes(voz)) return;
     vozesSilenciadas[voz] = !vozesSilenciadas[voz];
     if (vozesConectadas[voz]) {
       vozesConectadas[voz].muted = vozesSilenciadas[voz];
@@ -653,7 +670,7 @@
   }
 
   function releaseVoice(voz) {
-    if (!VOICES.includes(voz)) return;
+    if (!ALL_CHANNELS.includes(voz)) return;
     const entry = vozesConectadas[voz];
     if (!entry) return;
 
@@ -688,9 +705,11 @@
 
   function buildSongPayloadForVoice(voz, musica, seqNum = null) {
     const audios = musica.audios || {};
-    const voiceOffset = typeof currentOffsets[voz] === 'number' && Number.isFinite(currentOffsets[voz])
-      ? currentOffsets[voz]
-      : 0;
+    const voiceOffset = voz === PLAYBACK_CHANNEL
+      ? 0
+      : (typeof currentOffsets[voz] === 'number' && Number.isFinite(currentOffsets[voz])
+        ? currentOffsets[voz]
+        : 0);
     const payload = {
       acao: 'CARREGAR_MUSICA',
       musicaId: musica.id,
@@ -775,7 +794,7 @@
 
     switch (msg.acao) {
       case 'SYNC_PING':
-        for (const voz of VOICES) {
+        for (const voz of ALL_CHANNELS) {
           const entry = vozesConectadas[voz];
           if (entry && (entry.peerId === conn.peer || (msgDeviceId && entry.deviceId === msgDeviceId))) {
             entry.lastSeen = Date.now();
@@ -789,7 +808,7 @@
         break;
 
       case 'PING':
-        for (const voz of VOICES) {
+        for (const voz of ALL_CHANNELS) {
           const entry = vozesConectadas[voz];
           if (entry && (entry.peerId === conn.peer || (msgDeviceId && entry.deviceId === msgDeviceId))) {
             entry.lastSeen = Date.now();
@@ -804,7 +823,7 @@
 
       case 'SELECIONAR_VOZ': {
         const voz = msg.voz;
-        if (!VOICES.includes(voz)) return;
+        if (!ALL_CHANNELS.includes(voz)) return;
 
         sanitizeVoiceRegistry();
         const existing = vozesConectadas[voz];
@@ -822,7 +841,7 @@
           return;
         }
 
-        // Remove este aparelho/peer de qualquer outra voz antes de registrar na nova
+        // Remove este aparelho/peer de qualquer outra voz/canal antes de registrar no novo
         releaseVoicesByIdentity({ peerId: conn.peer, deviceId: msgDeviceId });
         vozesConectadas[voz] = {
           peerId: conn.peer,
@@ -862,7 +881,7 @@
       }
 
       case 'SONG_READY_ACK': {
-        const targetVoz = msg.voz && VOICES.includes(msg.voz) ? msg.voz : getVoiceOfPeer(conn.peer);
+        const targetVoz = msg.voz && ALL_CHANNELS.includes(msg.voz) ? msg.voz : getVoiceOfPeer(conn.peer);
         const entry = targetVoz ? vozesConectadas[targetVoz] : null;
         if (
           entry &&
@@ -890,8 +909,8 @@
         let stateChanged = false;
         let readinessChanged = false;
 
-        if (!ackVoz || !VOICES.includes(ackVoz)) {
-          // Celular está na Tela 1 (Lobby): remove de qualquer voz fantasma
+        if (!ackVoz || !ALL_CHANNELS.includes(ackVoz)) {
+          // Aparelho está na Tela 1 (Lobby): remove de qualquer voz/canal fantasma
           if (releaseVoicesByIdentity({ peerId: conn.peer, deviceId: msgDeviceId })) {
             stateChanged = true;
           }
@@ -942,6 +961,39 @@
         break;
       }
 
+      case 'REMOTE_TRANSPORT': {
+        const senderChannel = getVoiceOfPeer(conn.peer);
+        const mesaEntry = vozesConectadas[PLAYBACK_CHANNEL];
+        const isMesaSender = senderChannel === PLAYBACK_CHANNEL
+          || msg.voz === PLAYBACK_CHANNEL
+          || (mesaEntry && (mesaEntry.peerId === conn.peer || (msgDeviceId && mesaEntry.deviceId === msgDeviceId)));
+        if (!isMesaSender) break;
+
+        if (mesaEntry && (mesaEntry.peerId === conn.peer || (msgDeviceId && mesaEntry.deviceId === msgDeviceId))) {
+          mesaEntry.lastSeen = Date.now();
+        }
+
+        const comando = typeof msg.comando === 'string' ? msg.comando.trim().toUpperCase() : '';
+        if (comando === 'PLAY') {
+          if (!playbackBuffer) {
+            setPlaybackStatus('🎹 Mesa de Som pediu Play, mas nenhuma música está carregada.', 'error');
+          } else if (!isPlaying) {
+            startSyncedPlayback(null, { skipPendingConfirm: true, triggeredBy: 'Mesa de Som' });
+          }
+        } else if (comando === 'PAUSE') {
+          if (playbackBuffer && isPlaying) {
+            pauseAllPlayback();
+            setPlaybackStatus('⏸ Pausado remotamente pela 🎹 Mesa de Som.', '');
+          }
+        } else if (comando === 'RESET') {
+          if (playbackBuffer) {
+            resetPlaybackToStart();
+            setPlaybackStatus('⏮ Zerado remotamente pela 🎹 Mesa de Som.', 'ready');
+          }
+        }
+        break;
+      }
+
       default:
         break;
     }
@@ -975,7 +1027,7 @@
 
     connections.clear();
     peerClockMeta.clear();
-    for (const voz of VOICES) {
+    for (const voz of ALL_CHANNELS) {
       vozesConectadas[voz] = null;
     }
     renderSemaphore();
@@ -1337,11 +1389,13 @@
     countdownRafId = requestAnimationFrame(() => renderCountdownLoop(targetTimestamp));
   }
 
-  async function startSyncedPlayback(customOffset = null) {
+  async function startSyncedPlayback(customOffset = null, options = {}) {
     if (!playbackBuffer) return;
 
+    const { skipPendingConfirm = false, triggeredBy = null } = options || {};
     const pendingVoices = getPendingVoicesForCurrentSong();
     if (
+      !skipPendingConfirm &&
       pendingVoices.length > 0 &&
       !window.confirm('Nem todos os celulares terminaram de baixar a nova música. Deseja liberar mesmo assim?')
     ) {
@@ -1401,10 +1455,11 @@
     };
 
     source.start(startCtxTime, offsetSegundos);
+    const triggerSuffix = triggeredBy ? ` (${triggeredBy})` : '';
     setPlaybackStatus(
       offsetSegundos > 0
-        ? `Contagem regressiva a partir de ${formatTime(offsetSegundos)}...`
-        : 'Contagem regressiva 2, 1...',
+        ? `Contagem regressiva a partir de ${formatTime(offsetSegundos)}${triggerSuffix}...`
+        : `Contagem regressiva 2, 1${triggerSuffix}...`,
       'ready'
     );
     renderCountdownLoop(targetTimestamp);
@@ -3360,7 +3415,7 @@
       }
     }
 
-    for (const voz of VOICES) {
+    for (const voz of ALL_CHANNELS) {
       if (vozesConectadas[voz]) {
         vozesConectadas[voz].loadedMusicaId = null;
       }
