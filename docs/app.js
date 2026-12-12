@@ -2,6 +2,10 @@
   'use strict';
 
   const HOST_ID = 'quarteto-regente-sync';
+  const urlParams = new URLSearchParams(window.location.search);
+  const TARGET_HOST_ID = (urlParams.get('sala') || '').trim() || HOST_ID;
+  const IS_MESA_MODE = (urlParams.get('modo') || '').trim().toLowerCase() === 'mesa';
+  const INITIAL_ROOM_PASSWORD = (urlParams.get('senha') || '').trim();
   const DRIFT_THRESHOLD_SECONDS = 0.035;
   const RECONNECT_DELAY_MS = 3000;
   const SYNC_PING_INTERVAL_MS = 1500;
@@ -53,6 +57,12 @@
   const lobbySongBanner = document.getElementById('lobby-song-banner');
   const lobbyLiveBadge = document.getElementById('lobby-live-badge');
   const lobbySongTitleEl = document.getElementById('lobby-song-title');
+  const inputRoomPassword = document.getElementById('input-room-password');
+  const btnAuthConnect = document.getElementById('btn-auth-connect');
+  const authErrorBanner = document.getElementById('auth-error-banner');
+  const singerLobbySection = document.getElementById('singer-lobby-section');
+  const mesaLobbySection = document.getElementById('mesa-lobby-section');
+  const btnEnterMesa = document.getElementById('btn-enter-mesa');
   const voiceCards = Array.from(document.querySelectorAll('.voice-card'));
 
   const stageHeaderCard = document.getElementById('stage-header-card');
@@ -70,8 +80,6 @@
   const mesaRemoteControlsEl = document.getElementById('mesa-remote-controls');
   const mesaRemoteFeedbackEl = document.getElementById('mesa-remote-feedback');
   const btnRemotePlay = document.getElementById('btn-remote-play');
-  const btnRemotePause = document.getElementById('btn-remote-pause');
-  const btnRemoteReset = document.getElementById('btn-remote-reset');
   const volumeSlider = document.getElementById('volume-slider');
   const volumeValueEl = document.getElementById('volume-value');
   const btnBtMinus = document.getElementById('btn-bt-minus');
@@ -111,6 +119,14 @@
   let lastHostSignalAt = 0;
   let pulseFeedbackTimer = null;
   let remoteFeedbackTimer = null;
+  let mesaRemotePlayPending = false;
+  let mesaRemotePendingTimer = null;
+  let currentRoomPassword = INITIAL_ROOM_PASSWORD;
+  let authBlocked = false;
+  let isHostAuthenticated = false;
+  let parsedTimedLyrics = null;
+  let activeLyricLineIndex = -1;
+  let lastAutoLyricScrollPos = -1;
   let lastProcessedCommandSeq = 0;
 
   let occupiedVoices = {};
@@ -273,15 +289,112 @@
     }
   }
 
+  function parseTimedLyricsLines(rawText) {
+    const clean = typeof rawText === 'string' ? rawText.trim() : '';
+    if (!clean) return null;
+    const rawLines = clean.split(/\r?\n/);
+    const timed = [];
+    const tsRegex = /^\[(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?\]\s*(.*)$/;
+    for (const rawLine of rawLines) {
+      const m = rawLine.trim().match(tsRegex);
+      if (!m) continue;
+      const mins = Number(m[1]);
+      const secs = Number(m[2]);
+      const fracRaw = m[3] || '';
+      const frac = fracRaw ? Number(`0.${fracRaw}`) : 0;
+      const timeSec = (mins * 60) + secs + frac;
+      if (Number.isFinite(timeSec)) {
+        timed.push({ time: timeSec, text: (m[4] || '').trim() || '♪' });
+      }
+    }
+    if (timed.length < 2) return null;
+    timed.sort((a, b) => a.time - b.time);
+    return timed;
+  }
+
+  function resetLyricsScroll(smooth = false) {
+    activeLyricLineIndex = -1;
+    lastAutoLyricScrollPos = -1;
+    if (!lyricsContainer) return;
+    lyricsContainer.scrollTo({ top: 0, behavior: smooth ? 'smooth' : 'auto' });
+    const lines = lyricsTextEl ? Array.from(lyricsTextEl.querySelectorAll('.lyric-line')) : [];
+    for (const lineEl of lines) {
+      lineEl.classList.remove('is-past', 'is-current');
+    }
+  }
+
+  function syncLyricsScroll(currentSec) {
+    if (!lyricsContainer || !lyricsTextEl) return;
+    if (lyricsTextEl.classList.contains('lyrics-empty')) return;
+
+    const pos = Math.max(0, Number(currentSec) || 0);
+
+    if (parsedTimedLyrics && parsedTimedLyrics.length > 0) {
+      let nextIdx = -1;
+      for (let i = 0; i < parsedTimedLyrics.length; i += 1) {
+        if (parsedTimedLyrics[i].time <= pos + 0.2) {
+          nextIdx = i;
+        } else {
+          break;
+        }
+      }
+      if (nextIdx === activeLyricLineIndex) return;
+      activeLyricLineIndex = nextIdx;
+
+      const lineEls = Array.from(lyricsTextEl.querySelectorAll('.lyric-line'));
+      lineEls.forEach((el, idx) => {
+        el.classList.toggle('is-past', nextIdx >= 0 && idx < nextIdx);
+        el.classList.toggle('is-current', idx === nextIdx);
+      });
+
+      if (nextIdx >= 0 && lineEls[nextIdx]) {
+        const targetEl = lineEls[nextIdx];
+        const targetTop = Math.max(
+          0,
+          targetEl.offsetTop - (lyricsContainer.clientHeight * 0.36) + (targetEl.clientHeight / 2)
+        );
+        lyricsContainer.scrollTo({ top: targetTop, behavior: 'smooth' });
+      }
+      return;
+    }
+
+    if (audioBuffer && audioBuffer.duration > 0) {
+      const maxScroll = Math.max(0, lyricsContainer.scrollHeight - lyricsContainer.clientHeight);
+      if (maxScroll <= 0) return;
+      const ratio = Math.max(0, Math.min(1, pos / audioBuffer.duration));
+      const targetTop = Math.round(maxScroll * ratio);
+      if (Math.abs(targetTop - lastAutoLyricScrollPos) >= 6) {
+        lastAutoLyricScrollPos = targetTop;
+        lyricsContainer.scrollTop = targetTop;
+      }
+    }
+  }
+
   function applyLyricsText(letra) {
+    parsedTimedLyrics = null;
+    activeLyricLineIndex = -1;
+    lastAutoLyricScrollPos = -1;
+
     if (typeof letra === 'string' && letra.trim()) {
-      lyricsTextEl.textContent = letra;
+      const timed = parseTimedLyricsLines(letra);
+      lyricsTextEl.innerHTML = '';
       lyricsTextEl.classList.remove('lyrics-empty');
+      if (timed) {
+        parsedTimedLyrics = timed;
+        for (const item of timed) {
+          const lineEl = document.createElement('div');
+          lineEl.className = 'lyric-line';
+          lineEl.textContent = item.text;
+          lyricsTextEl.appendChild(lineEl);
+        }
+      } else {
+        lyricsTextEl.textContent = letra;
+      }
     } else if (typeof letra === 'string') {
       lyricsTextEl.textContent = 'Letra não informada para esta música.';
       lyricsTextEl.classList.add('lyrics-empty');
     }
-    lyricsContainer.scrollTo({ top: 0, behavior: 'smooth' });
+    resetLyricsScroll(true);
   }
 
   function setPlaybackStatus(message, state = 'waiting') {
@@ -296,9 +409,72 @@
     }
   }
 
+  function setAuthError(message) {
+    if (!authErrorBanner) return;
+    if (message) {
+      authErrorBanner.textContent = `🔒 ${message}`;
+      authErrorBanner.hidden = false;
+    } else {
+      authErrorBanner.textContent = '';
+      authErrorBanner.hidden = true;
+    }
+  }
+
+  function updateMesaPlayButtonState() {
+    const isMesaStage = IS_MESA_MODE && selectedVoice === 'playback';
+    if (mesaRemoteControlsEl) {
+      mesaRemoteControlsEl.hidden = !isMesaStage;
+    }
+    if (!btnRemotePlay) return;
+
+    if (!isMesaStage) {
+      btnRemotePlay.disabled = true;
+      btnRemotePlay.classList.remove('is-locked-live');
+      if (btnChangeVoice) btnChangeVoice.disabled = false;
+      return;
+    }
+
+    const playingOrWaiting = Boolean(
+      isPlaying ||
+      countdownRafId !== null ||
+      pendingCountdown !== null ||
+      mesaRemotePlayPending ||
+      (latestHostPlayback && latestHostPlayback.isPlaying)
+    );
+
+    if (playingOrWaiting) {
+      btnRemotePlay.disabled = true;
+      btnRemotePlay.classList.add('is-locked-live');
+      btnRemotePlay.textContent = '🔊 TOCANDO AO VIVO — Controle com o Diretor';
+      if (btnChangeVoice) {
+        btnChangeVoice.disabled = true;
+      }
+      return;
+    }
+
+    btnRemotePlay.classList.remove('is-locked-live');
+    btnRemotePlay.textContent = '▶ LIBERAR PLAYBACK';
+    const readyToTrigger = Boolean(
+      conn &&
+      conn.open &&
+      isHostAuthenticated &&
+      audioBuffer &&
+      loadedMusicaId &&
+      !loadingMusicaId
+    );
+    btnRemotePlay.disabled = !readyToTrigger;
+    if (btnChangeVoice) {
+      btnChangeVoice.disabled = false;
+    }
+  }
+
   function sendToHost(payload) {
     if (conn && conn.open) {
-      conn.send({ ...payload, deviceId });
+      conn.send({
+        ...payload,
+        deviceId,
+        senha: currentRoomPassword,
+      });
       return true;
     }
     return false;
@@ -523,7 +699,9 @@
     const tick = () => {
       if (!isPlaying || !audioContext || !audioBuffer) return;
       if (audioContext.currentTime >= scheduledStartCtxTime) {
-        updateTimeDisplay(getLocalPlaybackPosition());
+        const pos = getLocalPlaybackPosition();
+        updateTimeDisplay(pos);
+        syncLyricsScroll(pos);
       }
       timerRafId = requestAnimationFrame(tick);
     };
@@ -541,10 +719,12 @@
     if (!preserveOffset) {
       pausedOffset = 0;
       updateTimeDisplay(0);
+      resetLyricsScroll(false);
     }
     if (resetPending) {
       pendingCountdown = null;
     }
+    updateMesaPlayButtonState();
   }
 
   function stopLocalAudio(preserveOffset = true) {
@@ -558,11 +738,17 @@
   function handleHostDisconnectedStop() {
     pendingLateJoin = null;
     latestHostPlayback = null;
+    mesaRemotePlayPending = false;
+    if (mesaRemotePendingTimer !== null) {
+      clearTimeout(mesaRemotePendingTimer);
+      mesaRemotePendingTimer = null;
+    }
     if (lobbyLiveBadge) lobbyLiveBadge.hidden = true;
     if (isPlaying || countdownRafId !== null || pendingCountdown !== null) {
       stopAudioPlayback(true);
       setPlaybackStatus('⚠️ Regente desconectado — áudio pausado', 'error');
     }
+    updateMesaPlayButtonState();
   }
 
   function stopHostWatchdog() {
@@ -629,16 +815,21 @@
     playbackStartCtxTime = startCtxTime - safePlaybackOffset;
     isPlaying = true;
     updateTimeDisplay(safePlaybackOffset);
+    syncLyricsScroll(safePlaybackOffset);
     startTimerLoop();
+    updateMesaPlayButtonState();
 
     source.onended = () => {
       if (currentSource === source) {
         currentSource = null;
         isPlaying = false;
         pausedOffset = 0;
+        mesaRemotePlayPending = false;
         cancelTimerLoop();
         updateTimeDisplay(0);
+        resetLyricsScroll(true);
         setPlaybackStatus('Música finalizada — aguardando o diretor...', 'ready');
+        updateMesaPlayButtonState();
       }
     };
 
@@ -680,10 +871,16 @@
     if (!audioContext || !audioBuffer) {
       pendingCountdown = { targetTimestamp, startOffset, showCountdown };
       setPlaybackStatus('Carregando áudio para iniciar...', 'waiting');
+      updateMesaPlayButtonState();
       return;
     }
 
     pendingCountdown = null;
+    mesaRemotePlayPending = false;
+    if (mesaRemotePendingTimer !== null) {
+      clearTimeout(mesaRemotePendingTimer);
+      mesaRemotePendingTimer = null;
+    }
     cancelCountdownOverlay();
     const myScheduleSeq = ++scheduleSeq;
 
@@ -912,12 +1109,14 @@
     loadingMusicaId = null;
     setAudioProgress(0, false);
     updateTimeDisplay(0);
+    resetLyricsScroll(false);
     setPlaybackStatus(
       selectedVoice === 'playback'
-        ? '✅ Playback pronto na RAM! Use Play Geral ou aguarde o diretor...'
+        ? '✅ Playback pronto na RAM! Clique em LIBERAR PLAYBACK ou aguarde o diretor...'
         : '✅ Pronto na RAM! Aguardando o diretor liberar o som...',
       'ready'
     );
+    updateMesaPlayButtonState();
 
     if (selectedVoice && loadedMusicaId) {
       sendToHost({
@@ -1022,6 +1221,7 @@
     stopPlayback(false);
     audioBuffer = null;
     setAudioProgress(0, false);
+    updateMesaPlayButtonState();
 
     const titulo = songMsg.titulo || 'Música sem título';
     const fallbackRepoSong = !songMsg.audioUrl && incomingId
@@ -1040,12 +1240,14 @@
     if (!audioUrl) {
       loadingMusicaId = null;
       setPlaybackStatus('Aguardando URL do áudio...', 'waiting');
+      updateMesaPlayButtonState();
       return;
     }
 
     if (!audioContext) {
       pendingSong = songMsg;
       loadingMusicaId = null;
+      updateMesaPlayButtonState();
       return;
     }
 
@@ -1059,6 +1261,7 @@
 
     setAudioProgress(0, true);
     setPlaybackStatus('⏳ Preparando e decodificando áudio na RAM...', 'loading');
+    updateMesaPlayButtonState();
 
     try {
       const decoded = await getOrDecodeAudioBuffer(normalizedUrl);
@@ -1071,6 +1274,7 @@
       setAudioProgress(0, false);
       console.error('Erro ao carregar áudio:', err);
       setPlaybackStatus('Falha ao carregar o áudio desta voz.', 'error');
+      updateMesaPlayButtonState();
     }
   }
 
@@ -1149,8 +1353,9 @@
   }
 
   function enterStageScreen(voz) {
+    if (!IS_MESA_MODE && voz === 'playback') return;
     const label = VOICE_LABELS[voz] || voz;
-    const isMesa = voz === 'playback';
+    const isMesa = IS_MESA_MODE && voz === 'playback';
     activeVoiceBadge.textContent = isMesa
       ? '🎹 MESA DE SOM (PLAYBACK)'
       : `🎤 ${label.toUpperCase()}`;
@@ -1168,6 +1373,7 @@
     screenStage.hidden = false;
     startAudioKeepAlive();
     requestWakeLock();
+    updateMesaPlayButtonState();
     if (activePreloadVoice !== voz) {
       preloadAllSongsForVoice(voz);
     }
@@ -1186,6 +1392,11 @@
     }
 
     cancelVoicePreload();
+    mesaRemotePlayPending = false;
+    if (mesaRemotePendingTimer !== null) {
+      clearTimeout(mesaRemotePendingTimer);
+      mesaRemotePendingTimer = null;
+    }
     stopPlayback(true);
     stopAudioKeepAlive();
 
@@ -1209,24 +1420,51 @@
     }
     if (btnChangeVoice) {
       btnChangeVoice.textContent = '⇄ Trocar Voz';
+      btnChangeVoice.disabled = false;
     }
     renderVoiceCards();
+    updateMesaPlayButtonState();
     releaseWakeLock();
 
     screenStage.hidden = true;
     screenLobby.hidden = false;
   }
 
+  function autoEnterMesaChannel() {
+    if (!IS_MESA_MODE || !isHostAuthenticated || selectedVoice === 'playback') return;
+    if (isVoiceOccupiedByOther('playback')) return;
+    ensureAudioContext();
+    selectedVoice = 'playback';
+    renderVoiceCards();
+    sendToHost({ acao: 'SELECIONAR_VOZ', voz: 'playback' });
+    preloadAllSongsForVoice('playback');
+    enterStageScreen('playback');
+  }
+
   function handleVoiceSelection(card) {
     const voz = card.dataset.voz || card.dataset.voice;
     if (!voz || card.disabled) return;
+    if (!IS_MESA_MODE && voz === 'playback') return;
+    if (IS_MESA_MODE && voz !== 'playback') return;
+
+    if (!currentRoomPassword) {
+      setAuthError('Informe a senha da sala antes de entrar.');
+      if (inputRoomPassword) inputRoomPassword.focus();
+      return;
+    }
 
     // Inicializa/desbloqueia o AudioContext diretamente no toque do usuário
     ensureAudioContext();
+    setAuthError('');
 
     selectedVoice = voz;
     renderVoiceCards();
-    sendToHost({ acao: 'SELECIONAR_VOZ', voz });
+    if (!conn || !conn.open) {
+      authBlocked = false;
+      connectToHost();
+    } else {
+      sendToHost({ acao: 'SELECIONAR_VOZ', voz });
+    }
     preloadAllSongsForVoice(voz);
 
     if (voiceTransitionTimer) {
@@ -1314,12 +1552,49 @@
 
     const acao = msg.acao;
 
+    if (acao === 'AUTH_ERROR') {
+      authBlocked = true;
+      isHostAuthenticated = false;
+      mesaRemotePlayPending = false;
+      if (mesaRemotePendingTimer !== null) {
+        clearTimeout(mesaRemotePendingTimer);
+        mesaRemotePendingTimer = null;
+      }
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      returnToLobby(false);
+      if (conn) {
+        const badConn = conn;
+        conn = null;
+        try {
+          badConn.close();
+        } catch (_) {}
+      }
+      const motivo = msg.motivo || 'Senha da sala incorreta!';
+      setConnectionState('error', motivo);
+      setAuthError(motivo);
+      if (inputRoomPassword) {
+        inputRoomPassword.focus();
+        inputRoomPassword.select();
+      }
+      return;
+    }
+
     if (acao === 'SYNC_PONG') {
+      isHostAuthenticated = true;
+      setAuthError('');
       handleSyncPong(msg);
+      if (IS_MESA_MODE && !selectedVoice) {
+        autoEnterMesaChannel();
+      }
+      updateMesaPlayButtonState();
       return;
     }
 
     if (acao === 'PONG') {
+      isHostAuthenticated = true;
       handlePong(msg);
       return;
     }
@@ -1334,9 +1609,15 @@
       acao === 'ESTADO' ||
       acao === 'SYNC_STATE'
     ) {
+      isHostAuthenticated = true;
+      setAuthError('');
       occupiedVoices = normalizeOccupiedVoices(rawVoices || {});
       occupiedDevices = normalizeOccupiedVoices(msg.vozesDispositivos || {});
       renderVoiceCards();
+      if (IS_MESA_MODE && !selectedVoice) {
+        autoEnterMesaChannel();
+      }
+      updateMesaPlayButtonState();
     }
 
     if ('musicaAtualTitulo' in msg) {
@@ -1455,7 +1736,9 @@
         }
 
         updateTimeDisplay(pausedOffset);
+        syncLyricsScroll(pausedOffset);
         schedulePlaybackAt(msg.targetTimestamp, pausedOffset, true);
+        updateMesaPlayButtonState();
         break;
       }
 
@@ -1489,7 +1772,9 @@
         }
 
         updateTimeDisplay(pausedOffset);
+        syncLyricsScroll(pausedOffset);
         schedulePlaybackAt(msg.targetTimestamp, pausedOffset, showJumpCountdown);
+        updateMesaPlayButtonState();
         break;
       }
 
@@ -1504,12 +1789,19 @@
       case 'STOP_AND_RESET':
       case 'ZERAR': {
         pendingLateJoin = null;
+        mesaRemotePlayPending = false;
+        if (mesaRemotePendingTimer !== null) {
+          clearTimeout(mesaRemotePendingTimer);
+          mesaRemotePendingTimer = null;
+        }
         latestHostPlayback = { isPlaying: false, currentOffset: 0, serverTimestamp: Date.now() };
         if (lobbyLiveBadge) lobbyLiveBadge.hidden = true;
         pausedOffset = 0;
         stopAudioPlayback(false);
         updateTimeDisplay(0);
+        resetLyricsScroll(true);
         setPlaybackStatus('⏹️ Parado pelo regente — aguardando...', 'ready');
+        updateMesaPlayButtonState();
         break;
       }
 
@@ -1517,6 +1809,11 @@
       case 'STOP': {
         if (!shouldProcessCommand(msg)) break;
         pendingLateJoin = null;
+        mesaRemotePlayPending = false;
+        if (mesaRemotePendingTimer !== null) {
+          clearTimeout(mesaRemotePendingTimer);
+          mesaRemotePendingTimer = null;
+        }
         latestHostPlayback = { isPlaying: false, currentOffset: 0, serverTimestamp: Date.now() };
         if (lobbyLiveBadge) lobbyLiveBadge.hidden = true;
         const tempoAtualLocal = getLocalPlaybackPosition();
@@ -1525,12 +1822,14 @@
           : tempoAtualLocal;
         stopLocalAudio(true);
         updateTimeDisplay(pausedOffset);
+        syncLyricsScroll(pausedOffset);
         setPlaybackStatus(
           pausedOffset > 0
             ? `Pausado em ${formatTime(pausedOffset)} — aguardando...`
             : 'Pausado pelo diretor — aguardando...',
           'paused'
         );
+        updateMesaPlayButtonState();
         break;
       }
 
@@ -1574,15 +1873,22 @@
         }
 
         latestHostPlayback = { isPlaying: false, currentOffset: 0, serverTimestamp: Date.now() };
+        mesaRemotePlayPending = false;
         if (lobbyLiveBadge) lobbyLiveBadge.hidden = true;
         stopLocalAudio(true);
         updateTimeDisplay(pausedOffset);
+        if (pausedOffset === 0) {
+          resetLyricsScroll(true);
+        } else {
+          syncLyricsScroll(pausedOffset);
+        }
         setPlaybackStatus(
           pausedOffset === 0
             ? 'No início (00:00) — aguardando o diretor...'
             : `Posicionado em ${formatTime(pausedOffset)} — aguardando...`,
           'ready'
         );
+        updateMesaPlayButtonState();
         break;
       }
 
@@ -1708,6 +2014,11 @@
         // Trava de segurança autoritativa: diretor pausado -> força parada local
         if (!hostPlaying && !inCountdown) {
           pendingLateJoin = null;
+          mesaRemotePlayPending = false;
+          if (mesaRemotePendingTimer !== null) {
+            clearTimeout(mesaRemotePendingTimer);
+            mesaRemotePendingTimer = null;
+          }
           if (isPlaying || countdownRafId !== null || pendingCountdown !== null) {
             if (typeof msg.commandSeq === 'number' && msg.commandSeq > lastProcessedCommandSeq) {
               lastProcessedCommandSeq = msg.commandSeq;
@@ -1715,6 +2026,11 @@
             pausedOffset = typeof rawOffset === 'number' ? Math.max(0, rawOffset) : 0;
             stopLocalAudio(true);
             updateTimeDisplay(pausedOffset);
+            if (pausedOffset === 0) {
+              resetLyricsScroll(false);
+            } else {
+              syncLyricsScroll(pausedOffset);
+            }
             setPlaybackStatus(
               pausedOffset > 0
                 ? `Pausado em ${formatTime(pausedOffset)} — aguardando...`
@@ -1722,7 +2038,13 @@
               'paused'
             );
           }
+          updateMesaPlayButtonState();
         } else if (hostPlaying && typeof rawOffset === 'number') {
+          mesaRemotePlayPending = false;
+          if (mesaRemotePendingTimer !== null) {
+            clearTimeout(mesaRemotePendingTimer);
+            mesaRemotePendingTimer = null;
+          }
           const compensatedPos = typeof msg.serverTimestamp === 'number'
             ? computeCompensatedOffset(rawOffset, msg.serverTimestamp)
             : rawOffset;
@@ -1741,6 +2063,9 @@
             startBufferAtContextTime(audioContext.currentTime, compensatedPos);
             setPlaybackStatus('▶ Tocando ao vivo sincronizado com o diretor', 'playing');
           }
+          updateMesaPlayButtonState();
+        } else if (inCountdown) {
+          updateMesaPlayButtonState();
         }
         break;
       }
@@ -1751,6 +2076,7 @@
   }
 
   function scheduleReconnect() {
+    if (authBlocked || !currentRoomPassword) return;
     if (reconnectTimer) return;
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
@@ -1759,6 +2085,11 @@
   }
 
   function connectToHost() {
+    if (authBlocked) return;
+    if (!currentRoomPassword) {
+      setConnectionState('error', 'Digite a senha da sala para conectar');
+      return;
+    }
     if (!peer || peer.destroyed || peer.disconnected) return;
     if (conn && conn.open) return;
 
@@ -1769,9 +2100,10 @@
       conn = null;
     }
 
+    isHostAuthenticated = false;
     setConnectionState('connecting', 'Conectando ao diretor...');
 
-    const nextConn = peer.connect(HOST_ID, { reliable: true });
+    const nextConn = peer.connect(TARGET_HOST_ID, { reliable: true });
     conn = nextConn;
 
     nextConn.on('open', () => {
@@ -1792,6 +2124,7 @@
       if (selectedVoice) {
         sendToHost({ acao: 'SELECIONAR_VOZ', voz: selectedVoice });
       }
+      updateMesaPlayButtonState();
     });
 
     nextConn.on('data', (data) => {
@@ -1802,6 +2135,7 @@
     nextConn.on('close', () => {
       if (conn !== nextConn) return;
       conn = null;
+      isHostAuthenticated = false;
       clearClockSyncBurst();
       stopPeriodicSyncPing();
       hasClockSync = false;
@@ -1809,13 +2143,17 @@
       lastClockRtt = null;
       updateClockSyncBadge();
       handleHostDisconnectedStop();
-      setConnectionState('connecting', 'Reconectando ao diretor...');
-      scheduleReconnect();
+      if (!authBlocked) {
+        setConnectionState('connecting', 'Reconectando ao diretor...');
+        scheduleReconnect();
+      }
+      updateMesaPlayButtonState();
     });
 
     nextConn.on('error', (err) => {
       console.error('Erro na conexão com o host:', err);
       if (conn !== nextConn) return;
+      isHostAuthenticated = false;
       clearClockSyncBurst();
       stopPeriodicSyncPing();
       hasClockSync = false;
@@ -1823,8 +2161,11 @@
       lastClockRtt = null;
       updateClockSyncBadge();
       handleHostDisconnectedStop();
-      setConnectionState('error', 'Diretor indisponível — tentando...');
-      scheduleReconnect();
+      if (!authBlocked) {
+        setConnectionState('error', 'Diretor indisponível — tentando...');
+        scheduleReconnect();
+      }
+      updateMesaPlayButtonState();
     });
   }
 
@@ -1834,7 +2175,10 @@
       return;
     }
 
-    setConnectionState('connecting', 'Conectando ao diretor...');
+    setConnectionState(
+      currentRoomPassword ? 'connecting' : 'error',
+      currentRoomPassword ? 'Conectando ao diretor...' : 'Informe a senha da sala para conectar'
+    );
     peer = new Peer();
 
     peer.on('open', (id) => {
@@ -1863,51 +2207,134 @@
   // =========================================================
   // CONTROLE REMOTO DA MESA DE SOM & EVENT LISTENERS
   // =========================================================
-  function sendRemoteTransport(comando) {
+  function sendRemotePlayCommand() {
     ensureAudioContext();
-    if (selectedVoice !== 'playback') return;
+    if (!IS_MESA_MODE || selectedVoice !== 'playback') return;
+    if (
+      isPlaying ||
+      countdownRafId !== null ||
+      pendingCountdown !== null ||
+      mesaRemotePlayPending ||
+      (latestHostPlayback && latestHostPlayback.isPlaying)
+    ) {
+      return;
+    }
+
+    mesaRemotePlayPending = true;
+    updateMesaPlayButtonState();
 
     const sent = sendToHost({
       acao: 'REMOTE_TRANSPORT',
-      comando,
+      comando: 'PLAY',
       voz: 'playback',
     });
 
-    if (mesaRemoteFeedbackEl) {
-      const labels = {
-        PLAY: '▶ Play Geral enviado!',
-        PAUSE: '⏸ Pausar Geral enviado!',
-        RESET: '⏮ Zerar Geral enviado!',
-      };
-      mesaRemoteFeedbackEl.textContent = sent
-        ? (labels[comando] || 'Comando enviado!')
-        : '⚠️ Sem conexão com o diretor';
-      if (remoteFeedbackTimer !== null) {
-        clearTimeout(remoteFeedbackTimer);
-      }
-      remoteFeedbackTimer = setTimeout(() => {
-        remoteFeedbackTimer = null;
-        if (mesaRemoteFeedbackEl) {
-          mesaRemoteFeedbackEl.textContent = 'Dispara para toda a equipe';
-        }
-      }, 2200);
+    if (mesaRemotePendingTimer !== null) {
+      clearTimeout(mesaRemotePendingTimer);
+      mesaRemotePendingTimer = null;
     }
+
+    if (!sent) {
+      mesaRemotePlayPending = false;
+      updateMesaPlayButtonState();
+      if (mesaRemoteFeedbackEl) {
+        mesaRemoteFeedbackEl.textContent = '⚠️ Sem conexão com o diretor';
+      }
+      return;
+    }
+
+    if (mesaRemoteFeedbackEl) {
+      mesaRemoteFeedbackEl.textContent = '▶ Playback liberado! Somente o diretor pode pausar ou voltar.';
+    }
+
+    mesaRemotePendingTimer = setTimeout(() => {
+      mesaRemotePendingTimer = null;
+      if (mesaRemotePlayPending && !isPlaying && countdownRafId === null && pendingCountdown === null) {
+        mesaRemotePlayPending = false;
+        updateMesaPlayButtonState();
+      }
+    }, 3500);
+  }
+
+  function applyModeVisibilityAndPassword() {
+    document.body.classList.toggle('is-mesa-mode', IS_MESA_MODE);
+    document.title = IS_MESA_MODE
+      ? 'Quarteto Sync — Mesa de Som (Playback)'
+      : 'Quarteto Sync — Cantor';
+
+    if (singerLobbySection) {
+      singerLobbySection.hidden = IS_MESA_MODE;
+    }
+    if (mesaLobbySection) {
+      mesaLobbySection.hidden = !IS_MESA_MODE;
+    }
+    if (inputRoomPassword && currentRoomPassword && !inputRoomPassword.value) {
+      inputRoomPassword.value = currentRoomPassword;
+    }
+  }
+
+  function submitRoomPasswordAndConnect() {
+    const typedPass = inputRoomPassword ? inputRoomPassword.value.trim() : currentRoomPassword;
+    currentRoomPassword = typedPass;
+    if (!currentRoomPassword) {
+      setAuthError('Digite a senha de 4 dígitos enviada pelo diretor.');
+      if (inputRoomPassword) inputRoomPassword.focus();
+      return;
+    }
+    authBlocked = false;
+    setAuthError('');
+    ensureAudioContext();
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (conn) {
+      const oldConn = conn;
+      conn = null;
+      try {
+        oldConn.close();
+      } catch (_) {}
+    }
+    connectToHost();
   }
 
   for (const card of voiceCards) {
     card.addEventListener('click', () => handleVoiceSelection(card));
   }
 
-  btnChangeVoice.addEventListener('click', () => returnToLobby(true));
+  if (btnAuthConnect) {
+    btnAuthConnect.addEventListener('click', submitRoomPasswordAndConnect);
+  }
+  if (inputRoomPassword) {
+    inputRoomPassword.addEventListener('input', () => {
+      currentRoomPassword = inputRoomPassword.value.trim();
+      setAuthError('');
+    });
+    inputRoomPassword.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        submitRoomPasswordAndConnect();
+      }
+    });
+  }
+
+  if (IS_MESA_MODE) {
+    const unlockMesaAudioOnGesture = () => {
+      if (selectedVoice === 'playback') {
+        ensureAudioContext();
+      }
+    };
+    document.addEventListener('pointerdown', unlockMesaAudioOnGesture, { passive: true });
+    document.addEventListener('keydown', unlockMesaAudioOnGesture);
+  }
+
+  btnChangeVoice.addEventListener('click', () => {
+    if (btnChangeVoice.disabled) return;
+    returnToLobby(true);
+  });
 
   if (btnRemotePlay) {
-    btnRemotePlay.addEventListener('click', () => sendRemoteTransport('PLAY'));
-  }
-  if (btnRemotePause) {
-    btnRemotePause.addEventListener('click', () => sendRemoteTransport('PAUSE'));
-  }
-  if (btnRemoteReset) {
-    btnRemoteReset.addEventListener('click', () => sendRemoteTransport('RESET'));
+    btnRemotePlay.addEventListener('click', sendRemotePlayCommand);
   }
 
   volumeSlider.addEventListener('input', (event) => {
@@ -1944,15 +2371,21 @@
       clearTimeout(remoteFeedbackTimer);
       remoteFeedbackTimer = null;
     }
+    if (mesaRemotePendingTimer !== null) {
+      clearTimeout(mesaRemotePendingTimer);
+      mesaRemotePendingTimer = null;
+    }
     stopAudioKeepAlive();
     if (selectedVoice) {
       sendToHost({ acao: 'SAIR_VOZ', voz: selectedVoice, deviceId });
     }
   });
 
+  applyModeVisibilityAndPassword();
   renderVoiceCards();
   renderBluetoothCompUI();
   updateClockSyncBadge();
   updateVolume(volumeSlider.value);
+  updateMesaPlayButtonState();
   initPeer();
 })();

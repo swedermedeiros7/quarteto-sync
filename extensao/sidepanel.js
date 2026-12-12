@@ -35,7 +35,10 @@
 
   const voiceLights = Array.from(document.querySelectorAll('.voice-light'));
   const connectedCountEl = document.getElementById('connected-count');
-  const btnCopyWhatsapp = document.getElementById('btn-copy-whatsapp');
+  const roomPasswordDisplayEl = document.getElementById('room-password-display');
+  const btnRegenPassword = document.getElementById('btn-regen-password');
+  const btnCopyCantores = document.getElementById('btn-copy-cantores');
+  const btnCopyMesa = document.getElementById('btn-copy-mesa');
   const currentSongNameEl = document.getElementById('current-song-name');
   const playbackScrubber = document.getElementById('playback-scrubber');
   const scrubberTicksEl = document.getElementById('scrubber-ticks');
@@ -164,6 +167,11 @@
   let peer = null;
   const connections = new Map();
   const peerClockMeta = new Map();
+  const authenticatedPeers = new Set();
+  function generateRoomPassword() {
+    return String(1000 + Math.floor(Math.random() * 9000));
+  }
+  let roomPassword = generateRoomPassword();
   let commandSeq = 0;
   let redundantCommandTimer = null;
   let redundantSongTimer = null;
@@ -400,11 +408,75 @@
   }
 
   // =========================================================
-  // PEERJS HOST & SEMÁFORO DE VOZES
+  // PEERJS HOST, SENHA DA SALA & SEMÁFORO DE VOZES
   // =========================================================
-  function broadcast(payload) {
+  function renderRoomPassword() {
+    if (roomPasswordDisplayEl) {
+      roomPasswordDisplayEl.textContent = roomPassword;
+    }
+  }
+
+  function regenerateRoomPassword() {
+    let next = generateRoomPassword();
+    while (next === roomPassword) {
+      next = generateRoomPassword();
+    }
+    roomPassword = next;
+    authenticatedPeers.clear();
+    renderRoomPassword();
     for (const conn of connections.values()) {
       if (conn && conn.open) {
+        try {
+          conn.send({ acao: 'AUTH_ERROR', motivo: 'A senha da sala foi alterada pelo diretor!' });
+        } catch (_) {}
+        setTimeout(() => {
+          try {
+            if (conn && conn.open) conn.close();
+          } catch (_) {}
+        }, 120);
+      }
+    }
+    setPlaybackStatus(`Nova senha da sala gerada: ${roomPassword}. Envie o novo convite.`, 'ready');
+  }
+
+  function rejectUnauthorizedPeer(conn, motivo = 'Senha da sala incorreta!') {
+    if (!conn) return;
+    authenticatedPeers.delete(conn.peer);
+    if (conn.open) {
+      try {
+        conn.send({ acao: 'AUTH_ERROR', motivo });
+      } catch (_) {}
+      setTimeout(() => {
+        try {
+          if (conn && conn.open) {
+            conn.close();
+          }
+        } catch (_) {}
+        cleanupPeerConnection(conn);
+      }, 120);
+    } else {
+      cleanupPeerConnection(conn);
+    }
+  }
+
+  function ensurePeerAuthenticated(conn, msg) {
+    if (!conn || !msg) return false;
+    const incomingPass = typeof msg.senha === 'string' ? msg.senha.trim() : '';
+    if (incomingPass !== roomPassword) {
+      rejectUnauthorizedPeer(conn, 'Senha da sala incorreta!');
+      return false;
+    }
+    const firstAuth = !authenticatedPeers.has(conn.peer);
+    authenticatedPeers.add(conn.peer);
+    if (firstAuth && conn.open) {
+      conn.send(buildVoiceStatePayload());
+    }
+    return true;
+  }
+
+  function broadcast(payload) {
+    for (const [peerId, conn] of connections.entries()) {
+      if (conn && conn.open && authenticatedPeers.has(peerId)) {
         conn.send(payload);
       }
     }
@@ -767,7 +839,7 @@
 
     for (const [peerId, conn] of connections.entries()) {
       const voz = getVoiceOfPeer(peerId);
-      if (voz && conn && conn.open && selectedSong.audios && selectedSong.audios[voz]) {
+      if (voz && conn && conn.open && authenticatedPeers.has(peerId) && selectedSong.audios && selectedSong.audios[voz]) {
         const packet = buildSongPayloadForVoice(voz, selectedSong, seq);
         conn.send(packet);
         packetsToResend.push({ conn, packet });
@@ -794,6 +866,7 @@
 
     switch (msg.acao) {
       case 'SYNC_PING':
+        if (!ensurePeerAuthenticated(conn, msg)) return;
         for (const voz of ALL_CHANNELS) {
           const entry = vozesConectadas[voz];
           if (entry && (entry.peerId === conn.peer || (msgDeviceId && entry.deviceId === msgDeviceId))) {
@@ -808,6 +881,7 @@
         break;
 
       case 'PING':
+        if (!ensurePeerAuthenticated(conn, msg)) return;
         for (const voz of ALL_CHANNELS) {
           const entry = vozesConectadas[voz];
           if (entry && (entry.peerId === conn.peer || (msgDeviceId && entry.deviceId === msgDeviceId))) {
@@ -822,6 +896,7 @@
         break;
 
       case 'SELECIONAR_VOZ': {
+        if (!ensurePeerAuthenticated(conn, msg)) return;
         const voz = msg.voz;
         if (!ALL_CHANNELS.includes(voz)) return;
 
@@ -881,6 +956,7 @@
       }
 
       case 'SONG_READY_ACK': {
+        if (!authenticatedPeers.has(conn.peer) && !ensurePeerAuthenticated(conn, msg)) return;
         const targetVoz = msg.voz && ALL_CHANNELS.includes(msg.voz) ? msg.voz : getVoiceOfPeer(conn.peer);
         const entry = targetVoz ? vozesConectadas[targetVoz] : null;
         if (
@@ -897,6 +973,9 @@
       }
 
       case 'HEARTBEAT_ACK': {
+        if ((!authenticatedPeers.has(conn.peer) || typeof msg.senha === 'string') && !ensurePeerAuthenticated(conn, msg)) {
+          return;
+        }
         if (typeof msg.clientSentAt === 'number') {
           peerClockMeta.set(conn.peer, {
             clientSentAt: msg.clientSentAt,
@@ -954,6 +1033,7 @@
       }
 
       case 'SOLICITAR_MUSICA': {
+        if (!ensurePeerAuthenticated(conn, msg)) return;
         const voz = getVoiceOfPeer(conn.peer);
         if (voz && selectedSong) {
           sendSongToPeer(conn, voz, selectedSong);
@@ -962,6 +1042,7 @@
       }
 
       case 'REMOTE_TRANSPORT': {
+        if (!ensurePeerAuthenticated(conn, msg)) return;
         const senderChannel = getVoiceOfPeer(conn.peer);
         const mesaEntry = vozesConectadas[PLAYBACK_CHANNEL];
         const isMesaSender = senderChannel === PLAYBACK_CHANNEL
@@ -980,16 +1061,6 @@
           } else if (!isPlaying) {
             startSyncedPlayback(null, { skipPendingConfirm: true, triggeredBy: 'Mesa de Som' });
           }
-        } else if (comando === 'PAUSE') {
-          if (playbackBuffer && isPlaying) {
-            pauseAllPlayback();
-            setPlaybackStatus('⏸ Pausado remotamente pela 🎹 Mesa de Som.', '');
-          }
-        } else if (comando === 'RESET') {
-          if (playbackBuffer) {
-            resetPlaybackToStart();
-            setPlaybackStatus('⏮ Zerado remotamente pela 🎹 Mesa de Som.', 'ready');
-          }
         }
         break;
       }
@@ -1000,6 +1071,7 @@
   }
 
   function cleanupPeerConnection(conn) {
+    authenticatedPeers.delete(conn.peer);
     if (connections.get(conn.peer) === conn) {
       connections.delete(conn.peer);
     }
@@ -1027,6 +1099,7 @@
 
     connections.clear();
     peerClockMeta.clear();
+    authenticatedPeers.clear();
     for (const voz of ALL_CHANNELS) {
       vozesConectadas[voz] = null;
     }
@@ -1043,7 +1116,6 @@
       conn.on('open', () => {
         connections.set(conn.peer, conn);
         renderSemaphore();
-        conn.send(buildVoiceStatePayload());
       });
 
       conn.on('data', (data) => handlePeerMessage(conn, data));
@@ -1141,7 +1213,7 @@
       };
 
       for (const [peerId, conn] of connections.entries()) {
-        if (!conn || !conn.open) continue;
+        if (!conn || !conn.open || !authenticatedPeers.has(peerId)) continue;
         const clockMeta = peerClockMeta.get(peerId);
         if (clockMeta) {
           peerClockMeta.delete(peerId);
@@ -1157,13 +1229,12 @@
     }, HEARTBEAT_INTERVAL_MS);
   }
 
-  async function copySingerLinkForWhatsapp() {
-    const singerUrl = getPagesBaseUrl();
+  async function copyTextToClipboard(text) {
     try {
-      await navigator.clipboard.writeText(singerUrl);
+      await navigator.clipboard.writeText(text);
     } catch (_) {
       const temp = document.createElement('textarea');
-      temp.value = singerUrl;
+      temp.value = text;
       temp.style.position = 'fixed';
       temp.style.opacity = '0';
       document.body.appendChild(temp);
@@ -1173,17 +1244,44 @@
       } catch (_) {}
       document.body.removeChild(temp);
     }
+  }
 
-    if (btnCopyWhatsapp) {
-      const originalText = btnCopyWhatsapp.textContent;
-      btnCopyWhatsapp.textContent = '✅ Link copiado!';
+  async function copyWhatsappInvite(isMesa = false) {
+    const baseUrl = getPagesBaseUrl().replace(/\/+$/, '');
+    const roomQuery = `sala=${encodeURIComponent(HOST_ID)}&senha=${encodeURIComponent(roomPassword)}`;
+    const targetUrl = isMesa
+      ? `${baseUrl}/?modo=mesa&${roomQuery}`
+      : `${baseUrl}/?${roomQuery}`;
+
+    const headerLine = isMesa
+      ? '🎹 *Quarteto Sync — Sonoplastia / Mesa de Som*'
+      : '🎶 *Quarteto Sync — Ensaio / Culto Ao Vivo*';
+
+    const inviteMessage = [
+      headerLine,
+      `🔗 Acesse: ${targetUrl}`,
+      `🏠 Sala: *${HOST_ID}*`,
+      `🔑 Senha: *${roomPassword}*`,
+    ].join('\n');
+
+    await copyTextToClipboard(inviteMessage);
+
+    const targetBtn = isMesa ? btnCopyMesa : btnCopyCantores;
+    if (targetBtn) {
+      const originalText = targetBtn.textContent;
+      targetBtn.textContent = '✅ Copiado!';
       setTimeout(() => {
-        if (btnCopyWhatsapp) {
-          btnCopyWhatsapp.textContent = originalText;
+        if (targetBtn) {
+          targetBtn.textContent = originalText;
         }
       }, 2200);
     }
-    setPlaybackStatus(`Link dos cantores copiado: ${singerUrl}`, 'ready');
+    setPlaybackStatus(
+      isMesa
+        ? `Convite da Sonoplastia copiado (Sala ${HOST_ID} • Senha ${roomPassword}).`
+        : `Convite dos Cantores copiado (Sala ${HOST_ID} • Senha ${roomPassword}).`,
+      'ready'
+    );
   }
 
   async function sendManualSyncPulse() {
@@ -5011,8 +5109,14 @@
       renderSongsList();
     });
   }
-  if (btnCopyWhatsapp) {
-    btnCopyWhatsapp.addEventListener('click', copySingerLinkForWhatsapp);
+  if (btnRegenPassword) {
+    btnRegenPassword.addEventListener('click', regenerateRoomPassword);
+  }
+  if (btnCopyCantores) {
+    btnCopyCantores.addEventListener('click', () => copyWhatsappInvite(false));
+  }
+  if (btnCopyMesa) {
+    btnCopyMesa.addEventListener('click', () => copyWhatsappInvite(true));
   }
   if (btnSyncPulse) {
     btnSyncPulse.addEventListener('click', sendManualSyncPulse);
@@ -5600,6 +5704,7 @@
     }
     updateTransportUI();
     updateAlignUI();
+    renderRoomPassword();
     renderAllWaveforms();
     renderMarkers();
     renderSemaphore();

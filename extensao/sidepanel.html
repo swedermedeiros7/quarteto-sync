@@ -43,8 +43,15 @@
           </div>
           <div class="col-header-actions stage-header-actions">
             <span id="connected-count" class="compact-count-pill" title="Celulares conectados">0/4</span>
-            <button type="button" id="btn-copy-whatsapp" class="btn-small btn-whatsapp" title="Copiar link dos cantores para enviar no WhatsApp">
-              📲 Copiar Link
+            <span class="room-password-pill" title="Senha atual da sala">
+              🔑 <strong id="room-password-display">----</strong>
+              <button type="button" id="btn-regen-password" class="btn-regen-password" title="Gerar nova senha aleatória" aria-label="Gerar nova senha da sala">🔄</button>
+            </span>
+            <button type="button" id="btn-copy-cantores" class="btn-small btn-whatsapp" title="Copiar convite formatado para WhatsApp dos Cantores">
+              📲 Link Cantores
+            </button>
+            <button type="button" id="btn-copy-mesa" class="btn-small btn-copy-mesa" title="Copiar convite formatado para WhatsApp da Sonoplastia / Mesa de Som">
+              🎹 Link Sonoplastia
             </button>
             <button type="button" id="btn-open-teleprompter" class="btn-small btn-teleprompter-header" title="Abrir Teleprompter de Palco em tela cheia">
               📜 Teleprompter

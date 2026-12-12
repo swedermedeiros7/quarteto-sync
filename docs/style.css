@@ -624,6 +624,9 @@ body {
   background: rgba(255, 255, 255, 0.09);
   overflow: hidden;
   position: relative;
+  pointer-events: none;
+  user-select: none;
+  cursor: default;
 }
 
 .audio-progress-bar {
@@ -652,7 +655,7 @@ body {
 }
 
 .mesa-remote-controls {
-  padding: 9px 11px;
+  padding: 10px 12px;
   border-radius: var(--radius-md);
   background: linear-gradient(145deg, rgba(14, 116, 144, 0.22), rgba(15, 23, 42, 0.92));
   border: 1px solid rgba(56, 189, 248, 0.42);
@@ -661,70 +664,52 @@ body {
   gap: 8px;
 }
 
-.mesa-remote-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
+.mesa-remote-play-btn {
+  width: 100%;
+  min-height: 54px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(134, 239, 172, 0.78);
+  background: linear-gradient(135deg, var(--green-dark), var(--green));
+  color: #03150a;
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 10px 24px rgba(34, 197, 94, 0.3);
+  transition: transform 0.12s ease, filter 0.15s ease, background 0.2s ease;
 }
 
-.mesa-remote-title {
-  font-size: 0.78rem;
-  font-weight: 800;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  color: #bae6fd;
+.mesa-remote-play-btn:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.mesa-remote-play-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.mesa-remote-play-btn:disabled {
+  background: rgba(15, 23, 42, 0.85);
+  border-color: rgba(148, 163, 184, 0.32);
+  color: #94a3b8;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.mesa-remote-play-btn.is-locked-live:disabled {
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.38), rgba(245, 158, 11, 0.28));
+  border-color: rgba(245, 158, 11, 0.65);
+  color: #fde68a;
+  opacity: 0.96;
 }
 
 .mesa-remote-feedback {
-  font-size: 0.75rem;
+  font-size: 0.74rem;
   font-weight: 600;
   color: var(--text-muted);
-}
-
-.mesa-remote-actions {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.mesa-remote-btn {
-  min-height: 40px;
-  padding: 7px 10px;
-  border-radius: 10px;
-  border: 1px solid var(--border-strong);
-  font-family: inherit;
-  font-size: 0.82rem;
-  font-weight: 800;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  transition: transform 0.12s ease, filter 0.15s ease;
-}
-
-.mesa-remote-btn:active {
-  transform: scale(0.97);
-}
-
-.mesa-remote-play {
-  background: linear-gradient(135deg, var(--green-dark), var(--green));
-  border-color: rgba(134, 239, 172, 0.7);
-  color: #03150a;
-}
-
-.mesa-remote-pause {
-  background: rgba(245, 158, 11, 0.22);
-  border-color: rgba(245, 158, 11, 0.55);
-  color: #fde68a;
-}
-
-.mesa-remote-reset {
-  background: rgba(148, 163, 184, 0.16);
-  border-color: rgba(148, 163, 184, 0.42);
-  color: #e2e8f0;
+  text-align: center;
+  line-height: 1.35;
 }
 
 .volume-control {
@@ -941,5 +926,172 @@ body {
   }
   100% {
     transform: translateX(310%);
+  }
+}
+
+/* =========================================================
+   AUTENTICAÇÃO DA SALA (SENHA) & MODO MESA DESKTOP 2 COLUNAS
+   ========================================================= */
+.room-auth-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.room-auth-label {
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #fde68a;
+}
+
+.room-auth-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.room-password-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: #0b101b;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-align: center;
+  outline: none;
+}
+
+.room-password-input:focus {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22);
+}
+
+.btn-auth-connect {
+  min-height: 42px;
+  padding: 8px 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.18);
+  color: #e0f2fe;
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.btn-auth-connect:hover {
+  background: rgba(56, 189, 248, 0.3);
+}
+
+.auth-error-banner {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.48);
+  color: #fecaca;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.stage-control-col {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.lyric-line {
+  padding: 4px 10px;
+  border-radius: 10px;
+  color: rgba(248, 250, 252, 0.72);
+  transition: color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+}
+
+.lyric-line.is-past {
+  color: rgba(148, 163, 184, 0.5);
+}
+
+.lyric-line.is-current {
+  color: #ffffff;
+  background: rgba(56, 189, 248, 0.14);
+  text-shadow: 0 0 18px rgba(56, 189, 248, 0.45);
+}
+
+/* Layout Widescreen 2 Colunas exclusivo da Sonoplastia / Mesa de Som */
+body.is-mesa-mode .screen-stage {
+  max-width: none;
+  width: 100%;
+  height: 100vh;
+  display: grid;
+  grid-template-columns: 380px 1fr;
+  gap: 16px;
+  padding: 16px;
+  overflow: hidden;
+}
+
+body.is-mesa-mode .stage-control-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+body.is-mesa-mode .stage-header-card {
+  margin: 0;
+}
+
+body.is-mesa-mode .stage-toolbar {
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(16, 24, 41, 0.92);
+  border: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+body.is-mesa-mode .lyrics-container {
+  flex: none;
+  height: calc(100vh - 32px);
+  margin: 0;
+  padding: 36px 32px 120px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(16, 24, 41, 0.92), rgba(11, 15, 23, 0.96));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: var(--shadow-card);
+}
+
+body.is-mesa-mode .lyrics-text {
+  max-width: 46ch;
+  font-size: clamp(1.7rem, 2.5vw, 2.45rem);
+  line-height: 1.62;
+}
+
+body.is-mesa-mode .btn-change-voice:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 820px) {
+  body.is-mesa-mode .screen-stage {
+    grid-template-columns: 1fr;
+    height: 100%;
+    overflow-y: auto;
+  }
+
+  body.is-mesa-mode .lyrics-container {
+    height: auto;
+    min-height: 45vh;
   }
 }
