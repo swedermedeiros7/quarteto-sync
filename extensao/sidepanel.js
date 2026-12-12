@@ -40,9 +40,9 @@
   const btnPause = document.getElementById('btn-pause');
   const btnReset = document.getElementById('btn-reset');
   const btnSyncPulse = document.getElementById('btn-sync-pulse');
-  const pcVolumeSlider = document.getElementById('pc-volume-slider');
+  const pcVolumeSlider = document.getElementById('playback-volume') || document.getElementById('pc-volume-slider');
   const pcVolumeValueEl = document.getElementById('pc-volume-value');
-  const alignSection = document.getElementById('align-section');
+  const alignSection = document.getElementById('col-palco-estudio') || document.getElementById('align-section');
   const alignStatusEl = document.getElementById('align-status');
   const previewActiveVoiceLabelEl = document.getElementById('preview-active-voice-label');
   const previewCurrentTimeEl = document.getElementById('preview-current-time');
@@ -1250,11 +1250,11 @@
     syncScrubberUI(pos, duration);
 
     btnPlay.textContent = !isPlaying && tempoAtualSegundos > 0
-      ? '▶ CONTINUAR (2, 1)'
-      : '▶ LIBERAR SOM (2, 1)';
+      ? '▶ CONTINUAR AO VIVO (2, 1)'
+      : '▶ LIBERAR AO VIVO (2, 1)';
     btnPlay.title = !isPlaying && tempoAtualSegundos > 0
-      ? 'Continuar ensaio nos celulares (2, 1)'
-      : 'Liberar som sincronizado para celulares (2, 1)';
+      ? 'Continuar ensaio ao vivo nos celulares + caixa (2, 1)'
+      : 'Liberar som ao vivo para celulares + caixa (2, 1)';
 
     btnPlay.disabled = !playbackBuffer;
     btnPause.disabled = !playbackBuffer || !isPlaying;
@@ -1274,6 +1274,12 @@
       tempoAtualSegundos = 0;
     }
     updateTransportUI();
+    if (typeof updatePreviewTimeDisplay === 'function') {
+      updatePreviewTimeDisplay();
+    }
+    if (typeof renderAllWaveforms === 'function') {
+      renderAllWaveforms();
+    }
   }
 
   function updatePlaybackTimerLoop() {
@@ -1286,6 +1292,15 @@
       );
       if (!isScrubbing) {
         syncScrubberUI(tempoAtualSegundos, playbackBuffer.duration);
+      }
+      if (typeof autoFollowWaveformWindow === 'function') {
+        autoFollowWaveformWindow(tempoAtualSegundos);
+      }
+      if (typeof updatePreviewTimeDisplay === 'function') {
+        updatePreviewTimeDisplay();
+      }
+      if (typeof renderAllWaveforms === 'function') {
+        renderAllWaveforms();
       }
     }
 
@@ -1343,9 +1358,11 @@
     }
 
     const offsetSegundos = tempoAtualSegundos;
-    stopAlignPreview();
+    stopAlignPreview(false);
     stopLocalPlayback(true);
     tempoAtualSegundos = offsetSegundos;
+    autoFollowWaveformWindow(offsetSegundos);
+    renderAllWaveforms();
 
     const leadMs = COUNTDOWN_MS;
     const targetTimestamp = Date.now() + leadMs;
@@ -1405,9 +1422,11 @@
       return;
     }
 
-    stopAlignPreview();
+    stopAlignPreview(false);
     stopLocalPlayback(true);
     tempoAtualSegundos = offsetSegundos;
+    autoFollowWaveformWindow(offsetSegundos);
+    renderAllWaveforms();
 
     const leadMs = COUNTDOWN_MS;
     const targetTimestamp = Date.now() + leadMs;
@@ -1560,7 +1579,18 @@
       playBtn.textContent = `🎯 ${trecho.nome} (${formatTime(trecho.tempo)})`;
       playBtn.title = `Pular direto para ${formatTime(trecho.tempo)}`;
       playBtn.addEventListener('click', () => {
-        jumpSyncedPlayback(Number(trecho.tempo), 300);
+        const targetSec = Number(trecho.tempo) || 0;
+        alignGuideTimeSec = Number(Math.max(0, targetSec).toFixed(2));
+        alignViewStartSec = clampAlignViewStart(Math.max(0, targetSec - (getAlignVisibleSec() * 0.15)));
+        syncAlignPanControlsOnly();
+        updateAlignUI();
+        renderAllWaveforms();
+
+        if (previewIsPlaying && previewVoice) {
+          startAlignPreview(previewVoice, targetSec);
+        } else {
+          jumpSyncedPlayback(targetSec, 300);
+        }
       });
 
       const delBtn = document.createElement('button');
@@ -2095,7 +2125,7 @@
 
     if (btnPreviewPlay) {
       btnPreviewPlay.disabled = !canStudioPreview || previewIsPlaying;
-      btnPreviewPlay.textContent = isStudioPaused ? '▶️ Continuar' : '▶️ Ouvir';
+      btnPreviewPlay.textContent = isStudioPaused ? '🎧 Continuar Local' : '🎧 Ouvir Local';
     }
     if (btnPreviewPause) {
       btnPreviewPause.disabled = !previewIsPlaying;
@@ -2108,7 +2138,7 @@
       btnPreviewSoloVoice.classList.toggle('is-solo', previewSoloVoice);
       btnPreviewSoloVoice.setAttribute('aria-pressed', previewSoloVoice ? 'true' : 'false');
       btnPreviewSoloVoice.textContent = previewSoloVoice
-        ? '🎧 Solo (Sem Playback)'
+        ? '🎧 Solo (Só Voz)'
         : '🎹 Com Playback';
     }
     if (alignMixerPlaybackWrap) {
@@ -2152,8 +2182,8 @@
         previewBtn.disabled = !canPreview || isPlayingThis;
         previewBtn.classList.toggle('is-playing', isPlayingThis);
         previewBtn.textContent = isPlayingThis
-          ? '🔊 Ouvindo'
-          : (isPausedThis ? '▶️ Continuar' : '▶️ Ouvir');
+          ? '🔊 Ouvindo Local'
+          : (isPausedThis ? '🎧 Continuar Local' : '🎧 Ouvir Local');
       }
       if (pauseTrackBtn) {
         pauseTrackBtn.disabled = !isPlayingThis;
@@ -2252,8 +2282,8 @@
 
   function updatePreviewTimeDisplay() {
     if (!previewCurrentTimeEl) return;
-    const pos = getPreviewMasterPosition();
-    const displaySec = pos !== null ? pos : alignGuideTimeSec;
+    const playhead = getActivePlayheadState();
+    const displaySec = playhead ? playhead.pos : alignGuideTimeSec;
     previewCurrentTimeEl.textContent = formatGuideTime(displaySec);
   }
 
@@ -2461,6 +2491,46 @@
     return null;
   }
 
+  function getActivePlayheadState() {
+    if (isPlaying && playbackBuffer) {
+      return { pos: getCurrentPlaybackPosition(), mode: 'live' };
+    }
+    if (previewIsPlaying && audioContext && playbackBuffer) {
+      const pos = getPreviewMasterPosition();
+      if (pos !== null) {
+        return { pos, mode: 'preview' };
+      }
+    }
+    if (!previewIsPlaying && previewPausedAtSec !== null) {
+      return { pos: previewPausedAtSec, mode: 'preview-paused' };
+    }
+    if (!isPlaying && tempoAtualSegundos > 0 && playbackBuffer) {
+      return { pos: tempoAtualSegundos, mode: 'live-paused' };
+    }
+    return null;
+  }
+
+  function autoFollowWaveformWindow(posSec) {
+    if (!Number.isFinite(posSec)) return;
+    const visibleSec = getAlignVisibleSec();
+    if (posSec < alignViewStartSec) {
+      const nextStart = clampAlignViewStart(posSec - (visibleSec * 0.15));
+      if (Math.abs(nextStart - alignViewStartSec) > 0.001) {
+        alignViewStartSec = nextStart;
+        syncAlignPanControlsOnly();
+      }
+      return;
+    }
+    const followThreshold = alignViewStartSec + (visibleSec * 0.65);
+    if (posSec > followThreshold) {
+      const nextStart = clampAlignViewStart(posSec - (visibleSec * 0.65));
+      if (Math.abs(nextStart - alignViewStartSec) > 0.001) {
+        alignViewStartSec = nextStart;
+        syncAlignPanControlsOnly();
+      }
+    }
+  }
+
   function drawWaveformCanvas(canvas, peaks, options = {}) {
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
@@ -2608,8 +2678,9 @@
       }
     }
 
-    // Active preview playhead needle (high-contrast green + white)
-    const previewPos = getPreviewMasterPosition();
+    // Active playhead needle (Ao Vivo or Pré-escuta Local: high-contrast green + white)
+    const activePlayhead = getActivePlayheadState();
+    const previewPos = activePlayhead ? activePlayhead.pos : null;
     if (previewPos !== null) {
       const playRel = (previewPos - viewStart) / visibleSec;
       if (playRel >= 0 && playRel <= 1) {
@@ -2740,13 +2811,16 @@
     }
   }
 
-  function stopAlignPreview() {
+  function stopAlignPreview(clearFeedback = false) {
     disconnectPreviewAudioNodes();
     previewIsPlaying = false;
     previewPausedAtSec = null;
     previewVoice = null;
     updateAlignUI();
     renderAllWaveforms();
+    if (clearFeedback) {
+      setAlignFeedback('Pré-escuta local encerrada.', '');
+    }
   }
 
   function pauseAlignPreview() {
@@ -2761,7 +2835,7 @@
     updateAlignUI();
     renderAllWaveforms();
     setAlignFeedback(
-      `Pré-escuta pausada em ${formatGuideTime(previewPausedAtSec)} (${VOICE_LABELS[previewVoice] || ''}). Clique em ▶️ Continuar para retomar.`,
+      `Pré-escuta pausada em ${formatGuideTime(previewPausedAtSec)} (${VOICE_LABELS[previewVoice] || ''}). Clique em 🎧 Continuar Local para retomar.`,
       ''
     );
   }
@@ -2771,15 +2845,7 @@
 
     const previewPos = getPreviewMasterPosition();
     if (previewPos !== null) {
-      const visibleSec = getAlignVisibleSec();
-      const followThreshold = alignViewStartSec + (visibleSec * 0.65);
-      if (previewPos > followThreshold) {
-        const nextStart = clampAlignViewStart(previewPos - (visibleSec * 0.65));
-        if (Math.abs(nextStart - alignViewStartSec) > 0.001) {
-          alignViewStartSec = nextStart;
-          syncAlignPanControlsOnly();
-        }
-      }
+      autoFollowWaveformWindow(previewPos);
     }
 
     updatePreviewTimeDisplay();
@@ -4810,6 +4876,9 @@
       jumpSyncedPlayback(novoTempo, 250);
     } else {
       updateTransportUI();
+      autoFollowWaveformWindow(novoTempo);
+      updatePreviewTimeDisplay();
+      renderAllWaveforms();
       broadcastCommand({ acao: 'SEEK', tempoAtual: novoTempo });
       setPlaybackStatus(`Posicionado em ${formatted}.`, 'ready');
     }
@@ -4837,22 +4906,6 @@
   btnSearchLyrics.addEventListener('click', () => {
     fetchLyricsForTitle(inputTitulo.value.trim());
   });
-
-  if (alignSection) {
-    alignSection.addEventListener('toggle', () => {
-      if (alignSection.open) {
-        requestAnimationFrame(() => {
-          updateAlignUI();
-          renderAllWaveforms();
-          if (selectedSong) {
-            loadAlignStudioBuffers(selectedSong);
-          }
-        });
-      } else {
-        stopAlignPreview();
-      }
-    });
-  }
 
   for (const zoomBtn of alignZoomButtons) {
     zoomBtn.addEventListener('click', () => {
@@ -4914,12 +4967,16 @@
       const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
       const clickedSec = alignViewStartSec + (ratio * getAlignVisibleSec());
       const maxGuide = getAlignTotalDurationSec();
-      alignGuideTimeSec = Number(Math.max(0, Math.min(maxGuide, clickedSec)).toFixed(2));
+      const targetSec = Number(Math.max(0, Math.min(maxGuide, clickedSec)).toFixed(2));
+      alignGuideTimeSec = targetSec;
       previewPausedAtSec = null;
       updateAlignUI();
       renderAllWaveforms();
-      if (previewIsPlaying && previewVoice) {
-        startAlignPreview(previewVoice, alignGuideTimeSec);
+
+      if (isPlaying && playbackBuffer) {
+        jumpSyncedPlayback(targetSec);
+      } else if (previewIsPlaying && previewVoice) {
+        startAlignPreview(previewVoice, targetSec);
       }
     });
   }

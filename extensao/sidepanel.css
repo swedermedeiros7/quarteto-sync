@@ -148,16 +148,16 @@ body {
   cursor: pointer;
 }
 
-/* Dashboard 3 colunas simultâneas */
+/* Dashboard 2 colunas limpas (Palco & Estúdio + Repertório) */
 .dashboard-grid {
   flex: 1;
   display: grid;
-  grid-template-columns: 1fr 1.35fr 1fr;
+  grid-template-columns: 2.25fr 1fr;
   gap: 14px;
   height: calc(100vh - 56px);
   padding: 14px;
   overflow: hidden;
-  background: radial-gradient(circle at 50% 0%, rgba(56, 189, 248, 0.05), transparent 55%), var(--bg);
+  background: radial-gradient(circle at 35% 0%, rgba(56, 189, 248, 0.06), transparent 55%), var(--bg);
 }
 
 .dashboard-col {
@@ -170,6 +170,11 @@ body {
   border-radius: var(--radius-md);
   overflow: hidden;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+}
+
+.dashboard-col.col-stage-studio {
+  border-top: 2px solid rgba(34, 197, 94, 0.72);
+  background: linear-gradient(180deg, rgba(17, 25, 40, 0.96), rgba(12, 18, 29, 0.96));
 }
 
 .dashboard-col.col-live {
@@ -2803,4 +2808,268 @@ body {
   border-radius: var(--radius-md);
   background: rgba(239, 68, 68, 0.08);
   border: 1px solid rgba(248, 113, 113, 0.28);
+}
+
+/* =========================================================
+   PAINEL UNIFICADO DE PALCO & ESTÚDIO (2 COLUNAS)
+   ========================================================= */
+.stage-studio-header {
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+}
+
+.stage-header-title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.stage-title-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.stage-title-inline .current-song-name {
+  font-size: 1rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stage-header-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.btn-teleprompter-header {
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.52), rgba(37, 99, 235, 0.52));
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #e0f2fe;
+}
+
+.btn-teleprompter-header:hover:not(:disabled) {
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.78), rgba(37, 99, 235, 0.78));
+  border-color: rgba(56, 189, 248, 0.8);
+}
+
+.unified-transport-card {
+  gap: 10px;
+  padding: 11px 12px;
+  background: linear-gradient(180deg, rgba(20, 29, 46, 0.96), rgba(15, 22, 36, 0.96));
+}
+
+.live-control-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.live-transport-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.btn-play-unified {
+  width: auto;
+  flex: 1 1 195px;
+  padding: 10px 14px;
+  font-size: 0.88rem;
+  white-space: nowrap;
+}
+
+.live-secondary-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.live-secondary-btns .btn-pause,
+.live-secondary-btns .btn-reset,
+.live-secondary-btns .btn-pulse {
+  width: auto;
+  padding: 9px 11px;
+  white-space: nowrap;
+}
+
+.live-timer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(11, 15, 23, 0.8);
+  border: 1px solid var(--border-strong);
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.live-timer-sep {
+  color: var(--text-muted);
+}
+
+.live-volume-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  background: rgba(11, 15, 23, 0.65);
+  border: 1px solid var(--border);
+  font-size: 0.74rem;
+  color: var(--text-muted);
+}
+
+.live-volume-inline input[type="range"] {
+  width: 82px;
+  accent-color: var(--green);
+  cursor: pointer;
+}
+
+.local-preview-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border);
+}
+
+.local-preview-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.local-strip-tag {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-right: 2px;
+}
+
+.local-preview-mixer-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+}
+
+.local-preview-mixer-row .align-snippet-control {
+  flex: 1 1 190px;
+  min-width: 170px;
+}
+
+.local-preview-mixer-row .align-mixer-control {
+  flex: 1 1 150px;
+  min-width: 140px;
+}
+
+.unified-stage-strip {
+  gap: 9px;
+  padding: 10px 12px;
+}
+
+.voices-semaphore-inline {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+@media (max-width: 960px) {
+  .voices-semaphore-inline {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.markers-inline-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.markers-inline-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.markers-inline-title {
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.markers-inline-head .markers-list {
+  flex: 1 1 260px;
+}
+
+.marker-add-details {
+  border-top: 1px dashed rgba(255, 255, 255, 0.08);
+  padding-top: 6px;
+}
+
+.marker-add-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #bae6fd;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+}
+
+.marker-add-summary::-webkit-details-marker {
+  display: none;
+}
+
+.marker-form-inline {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+  padding-top: 0;
+  border-top: none;
+}
+
+.marker-form-inline input#input-marker-name {
+  flex: 2 1 170px;
+  width: auto;
+}
+
+.marker-form-inline input#input-marker-time {
+  flex: 0 0 84px;
+  width: 84px;
+}
+
+.marker-form-inline .btn-save-marker {
+  width: auto;
+  padding: 8px 12px;
+}
+
+.unified-waveforms-card {
+  gap: 8px;
+  padding: 10px 12px;
 }
