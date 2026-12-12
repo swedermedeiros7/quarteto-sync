@@ -74,14 +74,20 @@
   const playbackDotEl = document.getElementById('playback-dot');
   const playbackStatusEl = document.getElementById('playback-status');
   const playbackTimeEl = document.getElementById('playback-time');
+  const mesaVisualizerEl = document.getElementById('mesa-visualizer');
+  const mesaHeroTimerEl = document.getElementById('mesa-hero-timer');
+  const mesaTimeCurrentEl = document.getElementById('mesa-time-current');
+  const mesaTimeDurationEl = document.getElementById('mesa-time-duration');
   const audioProgressTrack = document.getElementById('audio-progress-track');
   const audioProgressBar = document.getElementById('audio-progress-bar');
   const directorMuteBanner = document.getElementById('director-mute-banner');
   const mesaRemoteControlsEl = document.getElementById('mesa-remote-controls');
   const mesaRemoteFeedbackEl = document.getElementById('mesa-remote-feedback');
   const btnRemotePlay = document.getElementById('btn-remote-play');
+  const volumeControlRow = document.getElementById('volume-control-row');
   const volumeSlider = document.getElementById('volume-slider');
   const volumeValueEl = document.getElementById('volume-value');
+  const bluetoothCompRow = document.getElementById('bluetooth-comp-row');
   const btnBtMinus = document.getElementById('btn-bt-minus');
   const btnBtPlus = document.getElementById('btn-bt-plus');
   const btCompValueEl = document.getElementById('bt-comp-value');
@@ -135,6 +141,10 @@
 
   let audioContext = null;
   let gainNode = null;
+  let analyserNode = null;
+  let visualizerFreqData = null;
+  let mesaEqBars = [];
+  let mesaVisualizerRafId = null;
   let keepAliveOsc = null;
   let keepAliveGain = null;
   let audioBuffer = null;
@@ -179,8 +189,16 @@
   }
 
   function updateTimeDisplay(seconds) {
+    const currentFormatted = formatTime(seconds);
+    const totalFormatted = formatTime(audioBuffer && audioBuffer.duration > 0 ? audioBuffer.duration : 0);
     if (playbackTimeEl) {
-      playbackTimeEl.textContent = formatTime(seconds);
+      playbackTimeEl.textContent = currentFormatted;
+    }
+    if (mesaTimeCurrentEl) {
+      mesaTimeCurrentEl.textContent = currentFormatted;
+    }
+    if (mesaTimeDurationEl) {
+      mesaTimeDurationEl.textContent = totalFormatted;
     }
     if (audioProgressBar && !audioProgressBar.classList.contains('is-loading')) {
       const ratio = audioBuffer && audioBuffer.duration > 0
@@ -284,8 +302,10 @@
     }
     if (cleanTitle) {
       stageSongTitleEl.textContent = cleanTitle;
+      stageSongTitleEl.title = cleanTitle;
     } else {
       stageSongTitleEl.textContent = 'Nenhuma música carregada';
+      stageSongTitleEl.title = '';
     }
   }
 
@@ -324,6 +344,7 @@
   }
 
   function syncLyricsScroll(currentSec) {
+    if (IS_MESA_MODE) return;
     if (!lyricsContainer || !lyricsTextEl) return;
     if (lyricsTextEl.classList.contains('lyrics-empty')) return;
 
@@ -585,7 +606,103 @@
   }
 
   function getEffectiveVoiceOffset() {
+    if (IS_MESA_MODE && selectedVoice === 'playback') return 0;
     return voiceOffset + (bluetoothCompMs / 1000);
+  }
+
+  function initMesaVisualizerBars() {
+    if (!IS_MESA_MODE || !mesaVisualizerEl || mesaEqBars.length > 0) return;
+    const barCount = 28;
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < barCount; i += 1) {
+      const bar = document.createElement('span');
+      bar.className = 'mesa-eq-bar';
+      frag.appendChild(bar);
+      mesaEqBars.push(bar);
+    }
+    mesaVisualizerEl.appendChild(frag);
+  }
+
+  function stopMesaVisualizerLoop() {
+    if (mesaVisualizerRafId !== null) {
+      cancelAnimationFrame(mesaVisualizerRafId);
+      mesaVisualizerRafId = null;
+    }
+    if (mesaVisualizerEl) {
+      mesaVisualizerEl.classList.remove('is-playing');
+    }
+    for (const bar of mesaEqBars) {
+      bar.style.height = '8%';
+    }
+  }
+
+  function startMesaVisualizerLoop() {
+    if (!IS_MESA_MODE || !mesaVisualizerEl) return;
+    initMesaVisualizerBars();
+    if (mesaVisualizerRafId !== null) return;
+
+    const tick = (nowMs) => {
+      if (!IS_MESA_MODE || screenStage.hidden || selectedVoice !== 'playback') {
+        mesaVisualizerRafId = null;
+        return;
+      }
+
+      const activePlaying = Boolean(
+        isPlaying &&
+        audioContext &&
+        audioContext.currentTime >= scheduledStartCtxTime
+      );
+      const pendingOrCountdown = Boolean(
+        countdownRafId !== null ||
+        pendingCountdown !== null ||
+        mesaRemotePlayPending ||
+        (latestHostPlayback && latestHostPlayback.isPlaying)
+      );
+
+      mesaVisualizerEl.classList.toggle('is-playing', activePlaying);
+
+      if (activePlaying && analyserNode && visualizerFreqData) {
+        analyserNode.getByteFrequencyData(visualizerFreqData);
+      }
+
+      const t = nowMs * 0.0028;
+      const count = mesaEqBars.length;
+      const half = (count - 1) / 2;
+
+      for (let i = 0; i < count; i += 1) {
+        let pct = 8;
+        const distFromCenter = half > 0 ? Math.abs(i - half) / half : 0;
+        const arch = 1 - (distFromCenter * 0.35);
+
+        if (activePlaying) {
+          let specRatio = 0;
+          if (analyserNode && visualizerFreqData && visualizerFreqData.length > 0) {
+            const symNorm = distFromCenter;
+            const binIndex = Math.min(
+              visualizerFreqData.length - 1,
+              Math.floor(symNorm * (visualizerFreqData.length * 0.72))
+            );
+            specRatio = visualizerFreqData[binIndex] / 255;
+          }
+          const wave = (Math.sin(t + (i * 0.48)) * 0.5 + 0.5) * 0.32;
+          const pulse = (Math.cos((t * 1.45) - (i * 0.32)) * 0.5 + 0.5) * 0.22;
+          const level = Math.min(1, (specRatio * 0.85) + wave + pulse);
+          pct = Math.max(12, Math.min(92, (12 + (level * 78)) * arch));
+        } else if (pendingOrCountdown) {
+          const readyWave = Math.sin((t * 1.4) + (i * 0.42)) * 0.5 + 0.5;
+          pct = 10 + (readyWave * 16 * arch);
+        } else {
+          const idleWave = Math.sin((t * 0.55) + (i * 0.36)) * 0.5 + 0.5;
+          pct = 6 + (idleWave * 7 * arch);
+        }
+
+        mesaEqBars[i].style.height = `${pct.toFixed(1)}%`;
+      }
+
+      mesaVisualizerRafId = requestAnimationFrame(tick);
+    };
+
+    mesaVisualizerRafId = requestAnimationFrame(tick);
   }
 
   function renderBluetoothCompUI() {
@@ -612,8 +729,20 @@
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       audioContext = new AudioCtx();
       gainNode = audioContext.createGain();
-      gainNode.gain.setValueAtTime(isMutedByDirector ? 0 : currentVolume, audioContext.currentTime);
-      gainNode.connect(audioContext.destination);
+      const baseGain = IS_MESA_MODE ? 1 : currentVolume;
+      gainNode.gain.setValueAtTime(isMutedByDirector ? 0 : baseGain, audioContext.currentTime);
+      try {
+        analyserNode = audioContext.createAnalyser();
+        analyserNode.fftSize = 128;
+        analyserNode.smoothingTimeConstant = 0.82;
+        visualizerFreqData = new Uint8Array(analyserNode.frequencyBinCount);
+        gainNode.connect(analyserNode);
+        analyserNode.connect(audioContext.destination);
+      } catch (_) {
+        analyserNode = null;
+        visualizerFreqData = null;
+        gainNode.connect(audioContext.destination);
+      }
     }
 
     if (audioContext.state === 'suspended') {
@@ -634,7 +763,8 @@
 
   function applyEffectiveGain() {
     if (!gainNode || !audioContext) return;
-    const effective = isMutedByDirector ? 0 : currentVolume;
+    const baseGain = IS_MESA_MODE ? 1 : currentVolume;
+    const effective = isMutedByDirector ? 0 : baseGain;
     gainNode.gain.setTargetAtTime(effective, audioContext.currentTime, 0.015);
   }
 
@@ -1235,7 +1365,9 @@
 
     updateLobbySongTitle(titulo);
     stageSongTitleEl.textContent = titulo;
+    stageSongTitleEl.title = titulo;
     applyLyricsText(typeof songMsg.letra === 'string' ? songMsg.letra : '');
+    updateTimeDisplay(0);
 
     if (!audioUrl) {
       loadingMusicaId = null;
@@ -1373,6 +1505,11 @@
     screenStage.hidden = false;
     startAudioKeepAlive();
     requestWakeLock();
+    if (isMesa) {
+      startMesaVisualizerLoop();
+    } else {
+      stopMesaVisualizerLoop();
+    }
     updateMesaPlayButtonState();
     if (activePreloadVoice !== voz) {
       preloadAllSongsForVoice(voz);
@@ -1398,6 +1535,7 @@
       mesaRemotePendingTimer = null;
     }
     stopPlayback(true);
+    stopMesaVisualizerLoop();
     stopAudioKeepAlive();
 
     if (notifyHost && selectedVoice) {
@@ -2268,6 +2406,25 @@
     if (mesaLobbySection) {
       mesaLobbySection.hidden = !IS_MESA_MODE;
     }
+    if (mesaVisualizerEl) {
+      mesaVisualizerEl.hidden = !IS_MESA_MODE;
+    }
+    if (mesaHeroTimerEl) {
+      mesaHeroTimerEl.hidden = !IS_MESA_MODE;
+    }
+    if (lyricsContainer) {
+      lyricsContainer.hidden = IS_MESA_MODE;
+    }
+    if (volumeControlRow) {
+      volumeControlRow.hidden = IS_MESA_MODE;
+    }
+    if (bluetoothCompRow) {
+      bluetoothCompRow.hidden = IS_MESA_MODE;
+    }
+    if (IS_MESA_MODE) {
+      currentVolume = 1;
+      initMesaVisualizerBars();
+    }
     if (inputRoomPassword && currentRoomPassword && !inputRoomPassword.value) {
       inputRoomPassword.value = currentRoomPassword;
     }
@@ -2375,6 +2532,7 @@
       clearTimeout(mesaRemotePendingTimer);
       mesaRemotePendingTimer = null;
     }
+    stopMesaVisualizerLoop();
     stopAudioKeepAlive();
     if (selectedVoice) {
       sendToHost({ acao: 'SAIR_VOZ', voz: selectedVoice, deviceId });

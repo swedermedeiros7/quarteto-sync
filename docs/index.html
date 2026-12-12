@@ -101,7 +101,7 @@
         <button type="button" id="btn-enter-mesa" class="voice-card voice-card-mesa" data-voz="playback" data-voice="playback">
           <span class="voice-info">
             <span class="voice-title">🎹 Entrar na Mesa de Som (Playback)</span>
-            <span class="voice-subtitle">Conexão exclusiva da sonoplastia • Letra grande + Playback</span>
+            <span class="voice-subtitle">Conexão exclusiva da sonoplastia • Console de Playback Ao Vivo</span>
           </span>
           <span class="voice-status">Disponível</span>
         </button>
@@ -110,6 +110,7 @@
 
     <!-- TELA 2: LETRA + ESPERA DO DIRETOR -->
     <section id="screen-stage" class="screen screen-stage" hidden aria-label="Ensaio e letra">
+      <div id="mesa-visualizer" class="mesa-visualizer" hidden aria-hidden="true"></div>
       <div class="stage-control-col">
         <header id="stage-header-card" class="stage-header-card">
           <div class="stage-header-top">
@@ -130,6 +131,12 @@
               <span id="playback-time" class="playback-time">00:00</span>
             </div>
 
+            <div id="mesa-hero-timer" class="mesa-hero-timer" hidden aria-live="off">
+              <span id="mesa-time-current" class="mesa-time-current">00:00</span>
+              <span class="mesa-time-sep">/</span>
+              <span id="mesa-time-duration" class="mesa-time-duration">00:00</span>
+            </div>
+
             <div id="audio-progress-track" class="audio-progress-track" aria-hidden="true">
               <div id="audio-progress-bar" class="audio-progress-bar"></div>
             </div>
@@ -144,7 +151,7 @@
             <span id="mesa-remote-feedback" class="mesa-remote-feedback">Somente o diretor pode pausar, voltar ou trocar a música</span>
           </div>
 
-          <label class="volume-control" for="volume-slider">
+          <label id="volume-control-row" class="volume-control" for="volume-slider">
             <span class="volume-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
@@ -164,7 +171,7 @@
             <span id="volume-value" class="volume-value">100%</span>
           </label>
 
-          <div class="bt-comp-control" role="group" aria-label="Compensação de fone ou Bluetooth">
+          <div id="bluetooth-comp-row" class="bt-comp-control" role="group" aria-label="Compensação de fone ou Bluetooth">
             <span class="bt-comp-label">🎧 Compensação Fone/Bluetooth</span>
             <div class="bt-comp-actions">
               <button type="button" id="btn-bt-minus" class="bt-comp-btn">-50ms</button>
