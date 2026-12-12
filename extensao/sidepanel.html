@@ -59,7 +59,62 @@
         <div class="col-body">
           <div id="sync-validation-bar" class="sync-validation-bar" hidden role="status" aria-live="polite"></div>
 
-          <!-- BARRA DE CONTROLE ÚNICA: MODO AO VIVO + PRÉ-ESCUTA LOCAL -->
+          <!-- TIRINHA COMPACTA DAS 4 VOZES -->
+          <div class="voices-semaphore voices-semaphore-inline" aria-label="Status das 4 vozes">
+            <div class="voice-light" data-voz="tenor1">
+              <button type="button" class="voice-toggle-btn" title="1º Tenor — Livre (clique para silenciar)">
+                <span class="light-dot" aria-hidden="true"></span>
+                <span class="voice-text-col">
+                  <span class="light-name">1º Tenor</span>
+                  <span class="light-state" hidden>Livre</span>
+                  <span class="voice-ready-badge" hidden></span>
+                </span>
+                <span class="voice-mute-icon" aria-hidden="true">🔊</span>
+              </button>
+              <button type="button" class="voice-release-btn" hidden title="Destravar 1º Tenor" aria-label="Destravar 1º Tenor">×</button>
+            </div>
+
+            <div class="voice-light" data-voz="tenor2">
+              <button type="button" class="voice-toggle-btn" title="2º Tenor — Livre (clique para silenciar)">
+                <span class="light-dot" aria-hidden="true"></span>
+                <span class="voice-text-col">
+                  <span class="light-name">2º Tenor</span>
+                  <span class="light-state" hidden>Livre</span>
+                  <span class="voice-ready-badge" hidden></span>
+                </span>
+                <span class="voice-mute-icon" aria-hidden="true">🔊</span>
+              </button>
+              <button type="button" class="voice-release-btn" hidden title="Destravar 2º Tenor" aria-label="Destravar 2º Tenor">×</button>
+            </div>
+
+            <div class="voice-light" data-voz="baritono">
+              <button type="button" class="voice-toggle-btn" title="Barítono — Livre (clique para silenciar)">
+                <span class="light-dot" aria-hidden="true"></span>
+                <span class="voice-text-col">
+                  <span class="light-name">Barítono</span>
+                  <span class="light-state" hidden>Livre</span>
+                  <span class="voice-ready-badge" hidden></span>
+                </span>
+                <span class="voice-mute-icon" aria-hidden="true">🔊</span>
+              </button>
+              <button type="button" class="voice-release-btn" hidden title="Destravar Barítono" aria-label="Destravar Barítono">×</button>
+            </div>
+
+            <div class="voice-light" data-voz="baixo">
+              <button type="button" class="voice-toggle-btn" title="Baixo — Livre (clique para silenciar)">
+                <span class="light-dot" aria-hidden="true"></span>
+                <span class="voice-text-col">
+                  <span class="light-name">Baixo</span>
+                  <span class="light-state" hidden>Livre</span>
+                  <span class="voice-ready-badge" hidden></span>
+                </span>
+                <span class="voice-mute-icon" aria-hidden="true">🔊</span>
+              </button>
+              <button type="button" class="voice-release-btn" hidden title="Destravar Baixo" aria-label="Destravar Baixo">×</button>
+            </div>
+          </div>
+
+          <!-- BARRA DE CONTROLE ÚNICA: MODO AO VIVO + PRÉ-ESCUTA LOCAL + TRECHOS -->
           <div class="section-block unified-transport-card">
             <div class="live-control-strip">
               <div class="live-transport-row">
@@ -130,13 +185,6 @@
                   </button>
                 </div>
 
-                <label class="align-snippet-control" for="align-saved-snippet-select">
-                  <span class="align-snippet-label">🔖</span>
-                  <select id="align-saved-snippet-select" class="align-snippet-select" disabled>
-                    <option value="">Música completa (00:00)</option>
-                  </select>
-                </label>
-
                 <button
                   type="button"
                   id="btn-preview-solo-voice"
@@ -167,6 +215,49 @@
                 </div>
               </div>
 
+              <div class="snippets-markers-row">
+                <label class="align-snippet-control" for="align-saved-snippet-select">
+                  <span class="align-snippet-label">🔖 Trecho</span>
+                  <select id="align-saved-snippet-select" class="align-snippet-select" disabled>
+                    <option value="">Música completa (00:00)</option>
+                  </select>
+                </label>
+
+                <div id="markers-section" class="markers-inline-bar">
+                  <div class="markers-inline-head">
+                    <div id="markers-list" class="markers-list">
+                      <p class="markers-empty">Sem trechos salvos.</p>
+                    </div>
+                    <span id="markers-status" class="muted-tag"></span>
+                    <details class="marker-add-details">
+                      <summary class="marker-add-summary">➕ Trecho</summary>
+                      <form id="form-marker" class="marker-form marker-form-inline marker-popover-form">
+                        <input
+                          type="text"
+                          id="input-marker-name"
+                          placeholder="Nome do trecho (ex: Refrão)"
+                          disabled
+                          required
+                        >
+                        <input
+                          type="text"
+                          id="input-marker-time"
+                          placeholder="MM:SS"
+                          disabled
+                          required
+                        >
+                        <button type="button" id="btn-capture-time" class="btn-small" disabled>
+                          📍 Capturar
+                        </button>
+                        <button type="submit" id="btn-save-marker" class="btn-save-marker" disabled>
+                          💾 Salvar
+                        </button>
+                      </form>
+                    </details>
+                  </div>
+                </div>
+              </div>
+
               <div id="align-pan-row" class="align-pan-row" hidden>
                 <span class="align-pan-label">Janela</span>
                 <input
@@ -179,98 +270,6 @@
                   aria-label="Navegar na linha do tempo"
                 >
                 <span id="align-pan-range" class="align-pan-range">00:00 – 00:45</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- SEMÁFORO COMPACTO DAS 4 VOZES + TRECHOS MARCADOS -->
-          <div class="section-block unified-stage-strip">
-            <div class="voices-semaphore voices-semaphore-inline">
-              <div class="voice-light" data-voz="tenor1">
-                <button type="button" class="voice-toggle-btn" title="1º Tenor — Livre (clique para silenciar)">
-                  <span class="light-dot" aria-hidden="true"></span>
-                  <span class="voice-text-col">
-                    <span class="light-name">1º Tenor</span>
-                    <span class="light-state">Livre</span>
-                    <span class="voice-ready-badge" hidden></span>
-                  </span>
-                  <span class="voice-mute-icon" aria-hidden="true">🔊</span>
-                </button>
-                <button type="button" class="voice-release-btn" hidden title="Destravar 1º Tenor" aria-label="Destravar 1º Tenor">×</button>
-              </div>
-
-              <div class="voice-light" data-voz="tenor2">
-                <button type="button" class="voice-toggle-btn" title="2º Tenor — Livre (clique para silenciar)">
-                  <span class="light-dot" aria-hidden="true"></span>
-                  <span class="voice-text-col">
-                    <span class="light-name">2º Tenor</span>
-                    <span class="light-state">Livre</span>
-                    <span class="voice-ready-badge" hidden></span>
-                  </span>
-                  <span class="voice-mute-icon" aria-hidden="true">🔊</span>
-                </button>
-                <button type="button" class="voice-release-btn" hidden title="Destravar 2º Tenor" aria-label="Destravar 2º Tenor">×</button>
-              </div>
-
-              <div class="voice-light" data-voz="baritono">
-                <button type="button" class="voice-toggle-btn" title="Barítono — Livre (clique para silenciar)">
-                  <span class="light-dot" aria-hidden="true"></span>
-                  <span class="voice-text-col">
-                    <span class="light-name">Barítono</span>
-                    <span class="light-state">Livre</span>
-                    <span class="voice-ready-badge" hidden></span>
-                  </span>
-                  <span class="voice-mute-icon" aria-hidden="true">🔊</span>
-                </button>
-                <button type="button" class="voice-release-btn" hidden title="Destravar Barítono" aria-label="Destravar Barítono">×</button>
-              </div>
-
-              <div class="voice-light" data-voz="baixo">
-                <button type="button" class="voice-toggle-btn" title="Baixo — Livre (clique para silenciar)">
-                  <span class="light-dot" aria-hidden="true"></span>
-                  <span class="voice-text-col">
-                    <span class="light-name">Baixo</span>
-                    <span class="light-state">Livre</span>
-                    <span class="voice-ready-badge" hidden></span>
-                  </span>
-                  <span class="voice-mute-icon" aria-hidden="true">🔊</span>
-                </button>
-                <button type="button" class="voice-release-btn" hidden title="Destravar Baixo" aria-label="Destravar Baixo">×</button>
-              </div>
-            </div>
-
-            <div id="markers-section" class="markers-inline-bar">
-              <div class="markers-inline-head">
-                <span class="markers-inline-title">🔖 Trechos</span>
-                <div id="markers-list" class="markers-list">
-                  <p class="markers-empty">Selecione uma música para usar marcadores.</p>
-                </div>
-                <span id="markers-status" class="muted-tag"></span>
-                <details class="marker-add-details">
-                  <summary class="marker-add-summary">➕ Trecho</summary>
-                  <form id="form-marker" class="marker-form marker-form-inline marker-popover-form">
-                    <input
-                      type="text"
-                      id="input-marker-name"
-                      placeholder="Nome do trecho (ex: Refrão)"
-                      disabled
-                      required
-                    >
-                    <input
-                      type="text"
-                      id="input-marker-time"
-                      placeholder="MM:SS"
-                      disabled
-                      required
-                    >
-                    <button type="button" id="btn-capture-time" class="btn-small" disabled>
-                      📍 Capturar
-                    </button>
-                    <button type="submit" id="btn-save-marker" class="btn-save-marker" disabled>
-                      💾 Salvar
-                    </button>
-                  </form>
-                </details>
               </div>
             </div>
           </div>
@@ -294,7 +293,7 @@
                   <span class="waveform-offset-badge is-master">FIXA</span>
                 </div>
                 <div class="waveform-canvas-wrap">
-                  <canvas id="wave-playback" class="waveform-canvas waveform-canvas-master" height="48" title="Clique ou arraste para navegar na música"></canvas>
+                  <canvas id="wave-playback" class="waveform-canvas waveform-canvas-master" height="40" title="Clique ou arraste para navegar na música"></canvas>
                 </div>
               </div>
 
@@ -336,7 +335,7 @@
                   </div>
                 </div>
                 <div class="waveform-canvas-wrap">
-                  <canvas class="waveform-canvas waveform-canvas-voice" height="44" title="Clique/Arraste: navegar música • Shift+Arraste ou botões: alinhar voz"></canvas>
+                  <canvas class="waveform-canvas waveform-canvas-voice" height="36" title="Clique/Arraste: navegar música • Shift+Arraste ou botões: alinhar voz"></canvas>
                 </div>
               </div>
 
@@ -378,7 +377,7 @@
                   </div>
                 </div>
                 <div class="waveform-canvas-wrap">
-                  <canvas class="waveform-canvas waveform-canvas-voice" height="44" title="Clique/Arraste: navegar música • Shift+Arraste ou botões: alinhar voz"></canvas>
+                  <canvas class="waveform-canvas waveform-canvas-voice" height="36" title="Clique/Arraste: navegar música • Shift+Arraste ou botões: alinhar voz"></canvas>
                 </div>
               </div>
 
@@ -420,7 +419,7 @@
                   </div>
                 </div>
                 <div class="waveform-canvas-wrap">
-                  <canvas class="waveform-canvas waveform-canvas-voice" height="44" title="Clique/Arraste: navegar música • Shift+Arraste ou botões: alinhar voz"></canvas>
+                  <canvas class="waveform-canvas waveform-canvas-voice" height="36" title="Clique/Arraste: navegar música • Shift+Arraste ou botões: alinhar voz"></canvas>
                 </div>
               </div>
 
@@ -462,7 +461,7 @@
                   </div>
                 </div>
                 <div class="waveform-canvas-wrap">
-                  <canvas class="waveform-canvas waveform-canvas-voice" height="44" title="Clique/Arraste: navegar música • Shift+Arraste ou botões: alinhar voz"></canvas>
+                  <canvas class="waveform-canvas waveform-canvas-voice" height="36" title="Clique/Arraste: navegar música • Shift+Arraste ou botões: alinhar voz"></canvas>
                 </div>
               </div>
             </div>

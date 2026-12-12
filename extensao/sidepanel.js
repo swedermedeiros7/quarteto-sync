@@ -1213,7 +1213,7 @@
     );
   }
 
-  function syncScrubberUI(currentSec, durationSec) {
+  function syncScrubberUI(currentSec, durationSec, force = false) {
     const safeDuration = Math.max(0, durationSec || 0);
     const clampedPos = safeDuration > 0
       ? Math.min(safeDuration, Math.max(0, currentSec || 0))
@@ -1224,7 +1224,7 @@
     playbackScrubber.disabled = !playbackBuffer;
     playbackScrubber.max = safeDuration > 0 ? String(Number(safeDuration.toFixed(1))) : '100';
 
-    if (!isScrubbing) {
+    if (!isScrubbing || force) {
       playbackScrubber.value = String(Number(clampedPos.toFixed(1)));
       const pct = safeDuration > 0 ? (clampedPos / safeDuration) * 100 : 0;
       playbackScrubber.style.setProperty('--scrubber-pct', `${pct.toFixed(2)}%`);
@@ -1296,13 +1296,13 @@
         playbackBuffer.duration,
         Math.max(0, audioContext.currentTime - playbackStartCtxTime)
       );
-      if (!isScrubbing) {
+      if (!isScrubbing && !activeTimelineScrub) {
         syncScrubberUI(tempoAtualSegundos, playbackBuffer.duration);
       }
-      if (typeof autoFollowWaveformWindow === 'function') {
+      if (!activeTimelineScrub && typeof autoFollowWaveformWindow === 'function') {
         autoFollowWaveformWindow(tempoAtualSegundos);
       }
-      if (typeof updatePreviewTimeDisplay === 'function') {
+      if (!activeTimelineScrub && typeof updatePreviewTimeDisplay === 'function') {
         updatePreviewTimeDisplay();
       }
       if (typeof renderAllWaveforms === 'function') {
@@ -2796,6 +2796,21 @@
           ctx.lineTo(px, 6);
           ctx.closePath();
           ctx.fill();
+
+          if (activePlayhead && activePlayhead.mode === 'scrub') {
+            const label = `⏩ ${formatGuideTime(previewPos)}`;
+            ctx.font = '800 10px "Segoe UI", system-ui, sans-serif';
+            const textW = ctx.measureText(label).width;
+            const boxW = textW + 10;
+            const boxX = Math.max(2, Math.min(cssWidth - boxW - 2, px + 6));
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+            ctx.fillRect(boxX, 2, boxW, 15);
+            ctx.strokeStyle = '#4ade80';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(boxX, 2, boxW, 15);
+            ctx.fillStyle = '#86efac';
+            ctx.fillText(label, boxX + 5, 13);
+          }
         }
       }
     }
@@ -2933,11 +2948,13 @@
     if (!previewIsPlaying || !previewVoice || !audioContext || !playbackBuffer) return;
 
     const previewPos = getPreviewMasterPosition();
-    if (previewPos !== null) {
+    if (previewPos !== null && !activeTimelineScrub) {
       autoFollowWaveformWindow(previewPos);
     }
 
-    updatePreviewTimeDisplay();
+    if (!activeTimelineScrub) {
+      updatePreviewTimeDisplay();
+    }
     renderAllWaveforms();
     previewRafId = requestAnimationFrame(updatePreviewLoop);
   }
@@ -5122,8 +5139,9 @@
       previewCurrentTimeEl.textContent = formatGuideTime(clamped);
     }
     if (playbackBuffer) {
-      syncScrubberUI(clamped, playbackBuffer.duration);
+      syncScrubberUI(clamped, playbackBuffer.duration, true);
     }
+    setAlignFeedback(`⏩ Navegando para ${formatGuideTime(clamped)} — solte para saltar`, '');
     renderAllWaveforms();
   }
 
@@ -5176,55 +5194,9 @@
   function bindTimelineScrubCanvas(canvas, { allowShiftOffsetDrag = false, voz = null } = {}) {
     if (!canvas) return;
 
-    canvas.addEventListener('pointerdown', (event) => {
-      if (!selectedSong) return;
-      if (document.activeElement && document.activeElement.classList.contains('voice-offset-manual')) {
-        document.activeElement.blur();
-      }
+    let detachWindowDragListeners = null;
 
-      if (allowShiftOffsetDrag && event.shiftKey && voz && voicePeaks[voz]) {
-        if (!previewIsPlaying && previewVoice !== voz) {
-          previewVoice = voz;
-          updateAlignUI();
-        }
-        const rect = canvas.getBoundingClientRect();
-        if (rect.width <= 0) return;
-        lastDragHotSwapAt = 0;
-        activeDrag = {
-          voz,
-          pointerId: event.pointerId,
-          startX: event.clientX,
-          startOffset: currentOffsets[voz] || 0,
-          width: rect.width,
-        };
-        canvas.classList.add('is-offset-dragging', 'is-dragging');
-        try {
-          canvas.setPointerCapture(event.pointerId);
-        } catch (_) {}
-        return;
-      }
-
-      if (!playbackBuffer && !playbackPeaks && !(voz && voicePeaks[voz])) return;
-
-      const targetSec = computeMasterSecFromPointer(canvas, event.clientX);
-      isScrubbing = true;
-      activeTimelineScrub = {
-        canvas,
-        pointerId: event.pointerId,
-        targetSec,
-      };
-      canvas.classList.add('is-scrubbing');
-      if (waveformTracksEl) {
-        waveformTracksEl.classList.add('is-timeline-scrubbing');
-      }
-      try {
-        canvas.setPointerCapture(event.pointerId);
-      } catch (_) {}
-
-      previewTimelineScrubPosition(targetSec);
-    });
-
-    canvas.addEventListener('pointermove', (event) => {
+    const handleMove = (event) => {
       if (activeDrag && activeDrag.voz === voz && activeDrag.pointerId === event.pointerId) {
         const deltaX = event.clientX - activeDrag.startX;
         const pxPerSec = activeDrag.width / getAlignVisibleSec();
@@ -5248,14 +5220,20 @@
         activeTimelineScrub.targetSec = targetSec;
         previewTimelineScrubPosition(targetSec);
       }
-    });
+    };
 
     const finishPointerInteraction = (event) => {
+      if (detachWindowDragListeners) {
+        detachWindowDragListeners();
+      }
+
       if (activeDrag && activeDrag.voz === voz && activeDrag.pointerId === event.pointerId) {
         activeDrag = null;
         canvas.classList.remove('is-offset-dragging', 'is-dragging');
         try {
-          canvas.releasePointerCapture(event.pointerId);
+          if (canvas.hasPointerCapture && canvas.hasPointerCapture(event.pointerId)) {
+            canvas.releasePointerCapture(event.pointerId);
+          }
         } catch (_) {}
         setVoiceOffset(voz, currentOffsets[voz], {
           sendLive: true,
@@ -5271,14 +5249,81 @@
         activeTimelineScrub = null;
         canvas.classList.remove('is-scrubbing');
         try {
-          canvas.releasePointerCapture(event.pointerId);
+          if (canvas.hasPointerCapture && canvas.hasPointerCapture(event.pointerId)) {
+            canvas.releasePointerCapture(event.pointerId);
+          }
         } catch (_) {}
         commitTimelineScrubPosition(finalSec);
       }
     };
 
-    canvas.addEventListener('pointerup', finishPointerInteraction);
-    canvas.addEventListener('pointercancel', finishPointerInteraction);
+    const attachWindowDragListeners = () => {
+      if (detachWindowDragListeners) {
+        detachWindowDragListeners();
+      }
+      window.addEventListener('pointermove', handleMove);
+      window.addEventListener('pointerup', finishPointerInteraction);
+      window.addEventListener('pointercancel', finishPointerInteraction);
+      detachWindowDragListeners = () => {
+        window.removeEventListener('pointermove', handleMove);
+        window.removeEventListener('pointerup', finishPointerInteraction);
+        window.removeEventListener('pointercancel', finishPointerInteraction);
+        detachWindowDragListeners = null;
+      };
+    };
+
+    canvas.addEventListener('pointerdown', (event) => {
+      if (!selectedSong) return;
+      if (typeof event.button === 'number' && event.button !== 0) return;
+      event.preventDefault();
+
+      if (document.activeElement && document.activeElement.classList.contains('voice-offset-manual')) {
+        document.activeElement.blur();
+      }
+
+      if (allowShiftOffsetDrag && event.shiftKey && voz && voicePeaks[voz]) {
+        if (!previewIsPlaying && previewVoice !== voz) {
+          previewVoice = voz;
+          updateAlignUI();
+        }
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        lastDragHotSwapAt = 0;
+        activeDrag = {
+          voz,
+          pointerId: event.pointerId,
+          startX: event.clientX,
+          startOffset: currentOffsets[voz] || 0,
+          width: rect.width,
+        };
+        canvas.classList.add('is-offset-dragging', 'is-dragging');
+        try {
+          canvas.setPointerCapture(event.pointerId);
+        } catch (_) {}
+        attachWindowDragListeners();
+        return;
+      }
+
+      if (!playbackBuffer && !playbackPeaks && !(voz && voicePeaks[voz])) return;
+
+      const targetSec = computeMasterSecFromPointer(canvas, event.clientX);
+      isScrubbing = true;
+      activeTimelineScrub = {
+        canvas,
+        pointerId: event.pointerId,
+        targetSec,
+      };
+      canvas.classList.add('is-scrubbing');
+      if (waveformTracksEl) {
+        waveformTracksEl.classList.add('is-timeline-scrubbing');
+      }
+      try {
+        canvas.setPointerCapture(event.pointerId);
+      } catch (_) {}
+      attachWindowDragListeners();
+
+      previewTimelineScrubPosition(targetSec);
+    });
   }
 
   if (wavePlaybackCanvas) {
