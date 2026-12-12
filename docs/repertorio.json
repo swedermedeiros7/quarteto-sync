@@ -17,10 +17,10 @@
       }
     ],
     "offsets": {
-      "tenor1": 0,
-      "tenor2": 0,
-      "baritono": 0,
-      "baixo": 0
+      "tenor1": 0.46,
+      "tenor2": 0.46,
+      "baritono": 0.46,
+      "baixo": 0.46
     }
   },
   {
@@ -187,7 +187,7 @@
       "tenor1": 0,
       "tenor2": 0,
       "baritono": 0,
-      "baixo": 0
+      "baixo": 0.66
     },
     "links": {
       "playback": "https://youtu.be/249Acicbe1Q?si=P7LPOaCpFEjVwk_Q",
