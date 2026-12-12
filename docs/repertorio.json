@@ -196,5 +196,31 @@
       "baritono": "https://youtu.be/FbjkwMUXZ8s?si=VpSBvNhh4shIp48s",
       "baixo": "https://youtu.be/crd7Goe5LPw?si=wcNUTjApPIEwOtkJ"
     }
+  },
+  {
+    "id": "musica_1797041181_16",
+    "titulo": "Chegou a Hora",
+    "letra": "[00:03.60] Chegou a hora de dizer\n[00:13.55] Que por tantas vezes foi a hora\n[00:21.63] De partir e não voltar\n[00:28.77] É também tempo de dizer\n[00:35.82] Que por tantas vezes tive medo\n[00:44.93] Dessa hora e quis ficar\n[00:53.33] Mas hoje o medo\n[00:56.93] Parece esmorecer\n[01:01.31] Em mim o desejo de esquecer\n[01:06.64] O que ficaria se eu ficasse\n[01:12.08] Peço perdão\n[01:16.70] A mim a vós e a Deus\n[01:23.28] Por saber que sou feliz\n[01:27.68] Na hora deste adeus\n[01:34.25] Amanhã, contudo eu sei\n[01:47.35] Estarei louca, estarei viva\n[01:55.19] Por cobardia ou gratidão\n[02:02.44] Estarei louca, estarei viva\n[02:07.42]",
+    "audios": {
+      "playback": "audios/musica_1797041181_16_playback.webm",
+      "tenor1": "audios/musica_1797041181_16_tenor1.webm",
+      "tenor2": "audios/musica_1797041181_16_tenor2.webm",
+      "baritono": "audios/musica_1797041181_16_baritono.webm",
+      "baixo": "audios/musica_1797041181_16_baixo.webm"
+    },
+    "offsets": {
+      "tenor1": 0.87,
+      "tenor2": 2.06,
+      "baritono": 0.87,
+      "baixo": 0.87
+    },
+    "links": {
+      "playback": "",
+      "tenor1": "",
+      "tenor2": "",
+      "baritono": "",
+      "baixo": "",
+      "megaKitFolder": "https://mega.nz/folder/pUww0CrA#m0yw-8rNEZ2H9CL0gCO7jA/folder/5UhylDwB"
+    }
   }
 ]
